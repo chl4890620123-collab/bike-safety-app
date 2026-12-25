@@ -1,0 +1,24 @@
+name: bike_safety_app
+description: 자전거 주행 기록과 긴급 SOS (MVP 초안)
+publish_to: 'none'
+version: 0.1.0+1
+
+environment:
+  sdk: '>=3.0.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  shared_preferences: ^2.2.2
+  path_provider: ^2.1.2
+  geolocator: ^11.0.0
+  sensors_plus: ^4.0.2
+  url_launcher: ^6.2.4
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^3.0.0
+
+flutter:
+  uses-material-design: true
