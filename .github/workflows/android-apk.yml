@@ -34,7 +34,7 @@ jobs:
       - name: Remove template widget test
         run: rm -f test/widget_test.dart
 
-      # sensors_plus 등 플러그인이 compileSdk 34 이상을 요구합니다. 생성된 템플릿 값을 35로 올립니다.
+      # geolocator_android 등 플러그인이 compileSdk 36 이상을 요구합니다. 생성된 템플릿 값을 36으로 올립니다.
       - name: Raise compileSdk to 35
         run: |
           python3 - <<'EOF'
@@ -44,7 +44,7 @@ jobs:
           text = path.read_text(encoding='utf-8')
           text, count = re.subn(
               r'compileSdk(\s*=\s*|\s+)flutter\.compileSdkVersion',
-              lambda m: 'compileSdk' + (' = ' if '=' in m.group(1) else ' ') + '35',
+              lambda m: 'compileSdk' + (' = ' if '=' in m.group(1) else ' ') + '36',
               text,
           )
           assert count == 1, 'compileSdk line not found'
