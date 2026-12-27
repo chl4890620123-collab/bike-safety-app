@@ -35,7 +35,7 @@ jobs:
         run: rm -f test/widget_test.dart
 
       # geolocator_android 등 플러그인이 compileSdk 36 이상을 요구합니다. 생성된 템플릿 값을 36으로 올립니다.
-      - name: Raise compileSdk to 35
+      - name: Raise app compileSdk to 36
         run: |
           python3 - <<'EOF'
           import pathlib, re
@@ -53,8 +53,9 @@ jobs:
           EOF
 
       # 위치, 백그라운드 위치, 포그라운드 서비스 권한을 매니페스트에 추가합니다 (README 기준).
-      # 플러그인 모듈(sensors_plus 등)도 같은 compileSdk를 쓰도록 루트 Gradle 파일에 설정을 추가합니다.
-      - name: Set compileSdk for all subprojects
+      # 플러그인 모듈(sensors_plus 등)도 compileSdk 36을 쓰도록 루트 Gradle 파일에 설정을 추가합니다.
+      # CI는 매번 android/를 새로 만들므로 같은 내용이 중복으로 쌓이지 않습니다.
+      - name: Set compileSdk for library plugins
         run: |
           python3 - <<'EOF'
           import pathlib
@@ -63,9 +64,9 @@ jobs:
           if kts.exists():
               snippet = '''
           subprojects {
-              afterEvaluate {
-                  extensions.findByName("android")?.let {
-                      (it as com.android.build.gradle.BaseExtension).compileSdkVersion(36)
+              plugins.withId("com.android.library") {
+                  extensions.configure<com.android.build.gradle.LibraryExtension> {
+                      compileSdk = 36
                   }
               }
           }
@@ -75,9 +76,9 @@ jobs:
           else:
               snippet = '''
           subprojects {
-              afterEvaluate { p ->
-                  if (p.hasProperty('android')) {
-                      p.android.compileSdkVersion 36
+              plugins.withId('com.android.library') {
+                  android {
+                      compileSdk 36
                   }
               }
           }
