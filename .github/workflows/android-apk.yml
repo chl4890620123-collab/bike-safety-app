@@ -34,6 +34,24 @@ jobs:
       - name: Remove template widget test
         run: rm -f test/widget_test.dart
 
+      # sensors_plus 등 플러그인이 compileSdk 34 이상을 요구합니다. 생성된 템플릿 값을 35로 올립니다.
+      - name: Raise compileSdk to 35
+        run: |
+          python3 - <<'EOF'
+          import pathlib, re
+          candidates = [pathlib.Path('android/app/build.gradle.kts'), pathlib.Path('android/app/build.gradle')]
+          path = next(p for p in candidates if p.exists())
+          text = path.read_text(encoding='utf-8')
+          text, count = re.subn(
+              r'compileSdk(\s*=\s*|\s+)flutter\.compileSdkVersion',
+              lambda m: 'compileSdk' + (' = ' if '=' in m.group(1) else ' ') + '35',
+              text,
+          )
+          assert count == 1, 'compileSdk line not found'
+          path.write_text(text, encoding='utf-8')
+          print('updated', path)
+          EOF
+
       # 위치, 백그라운드 위치, 포그라운드 서비스 권한을 매니페스트에 추가합니다 (README 기준).
       - name: Add location permissions to AndroidManifest
         run: |
