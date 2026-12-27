@@ -53,6 +53,39 @@ jobs:
           EOF
 
       # 위치, 백그라운드 위치, 포그라운드 서비스 권한을 매니페스트에 추가합니다 (README 기준).
+      # 플러그인 모듈(sensors_plus 등)도 같은 compileSdk를 쓰도록 루트 Gradle 파일에 설정을 추가합니다.
+      - name: Set compileSdk for all subprojects
+        run: |
+          python3 - <<'EOF'
+          import pathlib
+          kts = pathlib.Path('android/build.gradle.kts')
+          groovy = pathlib.Path('android/build.gradle')
+          if kts.exists():
+              snippet = '''
+          subprojects {
+              afterEvaluate {
+                  extensions.findByName("android")?.let {
+                      (it as com.android.build.gradle.BaseExtension).compileSdkVersion(36)
+                  }
+              }
+          }
+          '''
+              kts.write_text(kts.read_text(encoding='utf-8') + snippet, encoding='utf-8')
+              print('appended to', kts)
+          else:
+              snippet = '''
+          subprojects {
+              afterEvaluate { p ->
+                  if (p.hasProperty('android')) {
+                      p.android.compileSdkVersion 36
+                  }
+              }
+          }
+          '''
+              groovy.write_text(groovy.read_text(encoding='utf-8') + snippet, encoding='utf-8')
+              print('appended to', groovy)
+          EOF
+
       - name: Add location permissions to AndroidManifest
         run: |
           python3 - <<'EOF'
