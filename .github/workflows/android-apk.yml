@@ -65,10 +65,8 @@ jobs:
               snippet = '''
           subprojects {
               plugins.withId("com.android.library") {
-                  afterEvaluate {
-                      extensions.configure<com.android.build.gradle.LibraryExtension> {
-                          compileSdk = 36
-                      }
+                  extensions.configure<com.android.build.gradle.LibraryExtension> {
+                      compileSdk = 36
                   }
               }
           }
@@ -79,10 +77,8 @@ jobs:
               snippet = '''
           subprojects {
               plugins.withId('com.android.library') {
-                  afterEvaluate {
-                      android {
-                          compileSdk 36
-                      }
+                  android {
+                      compileSdk 36
                   }
               }
           }
