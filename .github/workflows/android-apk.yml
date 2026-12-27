@@ -30,6 +30,9 @@ jobs:
       # 저장소에는 android/ 폴더가 없어서 CI에서 생성합니다. 기존 lib/ 코드는 덮어쓰지 않습니다.
       - name: Generate Android project
         run: flutter create --platforms=android --project-name bike_safety_app .
+        # flutter create가 만드는 기본 위젯 테스트는 이 앱과 맞지 않아서 삭제합니다.
+      - name: Remove template widget test
+        run: rm -f test/widget_test.dart
 
       # 위치, 백그라운드 위치, 포그라운드 서비스 권한을 매니페스트에 추가합니다 (README 기준).
       - name: Add location permissions to AndroidManifest
