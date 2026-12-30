@@ -34,7 +34,8 @@
     var b1 = bearing(prev[0], prev[1], node[0], node[1]);
     var b2 = bearing(node[0], node[1], next[0], next[1]);
     var d = ((b2 - b1) + 540) % 360 - 180;
-    if (Math.abs(d) < STRAIGHT_DEG) return null;
+    // 교차로를 직진으로 지나는 경우도 '직진'으로 표시 (음성은 나가지 않음)
+    if (Math.abs(d) < STRAIGHT_DEG) return '직진';
     if (Math.abs(d) > UTURN_DEG) return 'U턴';
     return d < 0 ? '좌회전' : '우회전';
   }
@@ -148,20 +149,26 @@
     for (var j = 1; j < path.length - 1; j++) {
       if (graph.nodes[path[j]][2] < 3) continue;
       var d = direction(coords[j - 1], coords[j], coords[j + 1]);
-      if (d === null) continue;
-      raw.push({ dist: cum[j], dir: d });
+      raw.push({ dist: cum[j], dir: d, silent: d === '직진' });
     }
 
     var turns = [];
+    function mkTurn(t) { return { dist: t.dist, dir: t.dir, silent: !!t.silent, arrowFrom: Math.max(0, t.dist - NEAR_M) }; }
     raw.forEach(function (t) {
-      if (turns.length && t.dist - turns[turns.length - 1].dist <= MERGE_M) return;
-      turns.push({ dist: t.dist, dir: t.dir, arrowFrom: Math.max(0, t.dist - NEAR_M) });
+      var last = turns[turns.length - 1];
+      if (last && t.dist - last.dist <= MERGE_M) {
+        // 가까이 붙은 직진과 회전이 있으면 회전을 남김
+        if (last.silent && !t.silent) turns[turns.length - 1] = mkTurn(t);
+        return;
+      }
+      turns.push(mkTurn(t));
     });
+    var real = turns.filter(function (t) { return !t.silent; });
 
     var ins = [];
-    var near = turns.filter(function (t) { return t.dist < FIRST_M; });
+    var near = real.filter(function (t) { return t.dist < FIRST_M; });
     var spokenNear = near.length ? near[0].dist : null;
-    turns.forEach(function (t) {
+    real.forEach(function (t) {
       var af = t.arrowFrom;
       if (t.dist < FIRST_M && t.dist !== spokenNear) {
         ins.push({ at: af, kind: 'arrow', text: '', turn: t.dist, dir: t.dir, arrowFrom: af });
