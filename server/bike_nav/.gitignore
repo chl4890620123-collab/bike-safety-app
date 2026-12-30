@@ -1,0 +1,4 @@
+*.pbf
+*.db
+*.gpx
+__pycache__/
