@@ -180,15 +180,15 @@
       if (state.dest) $('dest-chosen').textContent = '선택: ' + state.dest.name;
     }
     if (!state.start || !state.dest) {
-      err.textContent = '강동구 안의 장소 이름을 목록에서 골라 주세요. 예: 강동역, 천호(풍납토성)역';
+      err.textContent = '장소를 찾지 못했어요. 목록에서 고르거나 역·도로 이름을 적어 주세요. 예: 천호(풍납토성)역, 고덕로98길';
       return;
     }
     if (!inGangdong(state.start.lat, state.start.lon) || !inGangdong(state.dest.lat, state.dest.lon)) {
       err.textContent = '출발지와 도착지는 모두 강동구 안이어야 합니다.';
       return;
     }
-    var s = G.nearest(state.start.lat, state.start.lon, 300);
-    var t = G.nearest(state.dest.lat, state.dest.lon, 300);
+    var s = G.nearest(state.start.lat, state.start.lon, 800);
+    var t = G.nearest(state.dest.lat, state.dest.lon, 800);
     if (s < 0 || t < 0) {
       err.textContent = '강동구 안의 출발지와 도착지만 안내할 수 있어요.';
       return;
@@ -250,11 +250,15 @@
 
   function drawKakao(k) {
     var el = $('kakao-map');
+    // 먼저 보이게 해야 지도 크기가 잡힘
+    el.hidden = false;
+    $('map').hidden = true;
     var c = route.coords;
     var path = c.map(function (p) { return new k.maps.LatLng(p[0], p[1]); });
     if (!KAKAO.map) {
-      KAKAO.map = new k.maps.Map(el, { center: path[Math.floor(path.length / 2)], level: 4 });
+      KAKAO.map = new k.maps.Map(el, { center: path[Math.floor(path.length / 2)], level: 5 });
     }
+    KAKAO.map.relayout();
     if (KAKAO.polyline) KAKAO.polyline.setMap(null);
     KAKAO.markers.forEach(function (m) { m.setMap(null); });
     KAKAO.markers = [];
@@ -277,10 +281,8 @@
     });
     var bounds = new k.maps.LatLngBounds();
     path.forEach(function (ll) { bounds.extend(ll); });
-    KAKAO.map.setBounds(bounds);
-    $('kakao-map').hidden = false;
-    $('map').hidden = true;
-    $('map-note').textContent = '지도: 카카오맵 · 경로: 강동구 자전거 도로 기준';
+    KAKAO.map.setBounds(bounds, 40, 40, 40, 40);
+    $('map-note').textContent = '파란 선: 추천 자전거 경로 · 빨간 점: 도착 · 말풍선: 다음 교차로';
   }
 
   function drawMap() {
@@ -655,13 +657,9 @@
   function updateCameraArrow(next, remain) {
     var remainText = fmtTurn(remain);
     var svg = $('cam-arrow');
-    drawArrow(svg, '직진');
-    var rel = 0;
-    if (route && heading !== null) {
-      var ahead = N.routeBearingAt(route, along, 15);
-      rel = (ahead - heading + 540) % 360 - 180;
-    }
-    svg.style.transform = 'rotate(' + Math.round(rel) + 'deg)';
+    // 글자와 같은 방향의 화살표만 보여 줌 (교차로 전에는 직진 화살표)
+    drawArrow(svg, next && along >= next.arrowFrom ? next.dir : '직진');
+    svg.style.transform = 'none';
     var text;
     if (!next) text = '목적지까지 직진';
     else if (along >= next.arrowFrom) text = next.dir + ' 교차로 · ' + remainText;
