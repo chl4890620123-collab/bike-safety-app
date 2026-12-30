@@ -119,6 +119,8 @@
   .tabs button[aria-selected="true"] { background: var(--primary); color: #fff; border-color: var(--primary); }
   .tab { display: flex; flex-direction: column; gap: 16px; }
   #kakao-map { height: calc(100vh - 210px); min-height: 360px; }
+  .tab .map { border: 0; padding: 0; background: transparent; }
+  .tab .map-note { margin: 6px 0 0; }
   body.hide-arrow .arrow-only { display: none !important; }
   body.hide-text .text-only { display: none !important; }
 
@@ -253,19 +255,19 @@
     <div class="turn-meta">이 기기에만 저장됩니다.</div>
   </section>
   <div>
-    <span class="label">화살표 크기</span>
-    <div class="seg" role="group" aria-label="화살표 크기">
-      <button type="button" class="btn-tertiary" data-arrow="112" aria-pressed="false">보통</button>
-      <button type="button" class="btn-tertiary" data-arrow="160" aria-pressed="false">크게</button>
-      <button type="button" class="btn-tertiary" data-arrow="210" aria-pressed="false">아주 크게</button>
+    <span class="label">화살표 크기 <output id="arrow-pct">100%</output></span>
+    <div class="seg">
+      <button type="button" class="btn-secondary" data-step="arrow" data-d="-10">작게 (-10%)</button>
+      <button type="button" class="btn-secondary" data-step="arrow" data-d="10">크게 (+10%)</button>
+      <button type="button" class="btn-tertiary" data-reset="arrow">100%로</button>
     </div>
   </div>
   <div>
-    <span class="label">안내 글자 크기</span>
-    <div class="seg" role="group" aria-label="안내 글자 크기">
-      <button type="button" class="btn-tertiary" data-zoom="1" aria-pressed="false">보통</button>
-      <button type="button" class="btn-tertiary" data-zoom="1.2" aria-pressed="false">크게</button>
-      <button type="button" class="btn-tertiary" data-zoom="1.4" aria-pressed="false">아주 크게</button>
+    <span class="label">안내 글자 크기 <output id="text-pct">100%</output></span>
+    <div class="seg">
+      <button type="button" class="btn-secondary" data-step="text" data-d="-10">작게 (-10%)</button>
+      <button type="button" class="btn-secondary" data-step="text" data-d="10">크게 (+10%)</button>
+      <button type="button" class="btn-tertiary" data-reset="text">100%로</button>
     </div>
   </div>
   <div>
