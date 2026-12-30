@@ -1,6 +1,7 @@
-// 오프라인에서도 화면이 열리도록 기본 파일을 캐시합니다.
-const CACHE = 'bike-nav-proto-v1';
-const FILES = ['./', './index.html', './route.js', './manifest.json', './icon.svg'];
+// 오프라인에서도 화면과 지도 데이터가 열리도록 기본 파일을 캐시합니다.
+const CACHE = 'bike-nav-web-v2';
+const FILES = ['./', './index.html', './nav.js', './app.js', './manifest.json', './icon.svg',
+  './data/graph.json', './data/places.json'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)));
