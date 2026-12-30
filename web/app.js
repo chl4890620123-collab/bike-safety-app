@@ -562,7 +562,7 @@
     var el = $('kakao-map');
     // 먼저 보이게 해야 지도 크기가 잡힘
     el.hidden = false;
-    $('map').hidden = true;
+    setShown('map', false);
     var c = route.coords;
     var path = c.map(function (p) { return new k.maps.LatLng(p[0], p[1]); });
     if (!KAKAO.map) {
@@ -597,22 +597,25 @@
     $('map-note').textContent = '파란 선: 추천 자전거 경로 · 빨간 점: 도착 · 말풍선: 다음 교차로';
   }
 
+  // SVG 요소는 hidden 속성 대신 속성을 직접 바꿔야 확실히 보이고 숨겨진다
+  function setShown(id, shown) { $(id).toggleAttribute('hidden', !shown); }
+
   function drawMap() {
     if (!route) return;
     if (prefs.mapView === 'first') {
       $('kakao-map').hidden = true;
-      $('map').hidden = true;
-      $('fp-view').hidden = false;
+      setShown('map', false);
+      setShown('fp-view', true);
       $('map-note').textContent = '1인칭: 진행 방향이 위로 향합니다. 파란 띠: 추천 자전거 도로';
       drawFirstPerson(currentAlong);
       return;
     }
-    $('fp-view').hidden = true;
+    setShown('fp-view', false);
     loadKakao().then(function (k) {
       drawKakao(k);
     }, function () {
       $('kakao-map').hidden = true;
-      $('map').hidden = false;
+      setShown('map', true);
       $('map-note').textContent = '카카오 지도를 쓸 수 없어 선 그림으로 표시합니다 (키 또는 도메인 확인).';
       drawSvgMap();
     });
