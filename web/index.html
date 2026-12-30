@@ -86,7 +86,11 @@
   .camera .overlay span { font-size: 19px; font-weight: 700; }
 
   .arrow-bar { border: 1px solid var(--hairline); border-radius: 12px; padding: 16px; display: flex; flex-direction: column; align-items: center; gap: 4px; }
-  .arrow-bar svg { width: 112px; height: 112px; }
+  .arrow-bar svg { width: var(--arrow-px, 112px); height: var(--arrow-px, 112px); }
+  .seg { display: flex; gap: 8px; flex-wrap: wrap; }
+  .seg > * { flex: 1 1 90px; }
+  .seg [aria-pressed="true"] { background: var(--primary); color: #fff; border-color: var(--primary); }
+  #setup-map { width: 100%; height: 300px; border-radius: 12px; overflow: hidden; border: 1px solid var(--hairline); }
   .arrow-bar .hint { font-size: 15px; color: var(--body); text-align: center; }
 
   .log { font-size: 15px; color: var(--body); min-height: 24px; }
@@ -117,7 +121,8 @@
 
 <header class="app-bar">
   <h1 id="title">목적지 설정</h1>
-  <button id="back" class="btn-tertiary" hidden>설정</button>
+  <button id="back" class="btn-tertiary" hidden>목적지</button>
+  <button id="settings-btn" class="btn-tertiary" type="button">설정</button>
 </header>
 
 <main id="view-setup">
@@ -140,6 +145,16 @@
     <p id="dest-chosen" class="chosen"></p>
   </div>
 
+  <div>
+    <span class="label">지도에서 고르기</span>
+    <div class="seg" role="group" aria-label="지도에서 고를 대상">
+      <button id="pick-start" type="button" class="btn-tertiary" aria-pressed="false">출발지 고르기</button>
+      <button id="pick-dest" type="button" class="btn-tertiary" aria-pressed="true">도착지 고르기</button>
+    </div>
+    <div id="setup-map" hidden aria-label="카카오 지도. 누르면 출발지나 도착지가 정해집니다"></div>
+    <p class="notice" id="setup-note">지도를 누르면 그 자리가 선택됩니다. 강동구 안만 고를 수 있어요.</p>
+  </div>
+
   <p class="error" id="setup-error" role="alert"></p>
   <button id="find" class="btn-primary btn-block" type="button" disabled>경로 찾기</button>
   <p class="notice">안내는 강동구 안에서만 가능합니다. 교차로 방향 안내는 경로 계산 결과를 바탕으로 하며, 실제 주행 검증 전까지 참고용입니다.</p>
@@ -157,6 +172,15 @@
     <div class="hint" id="hint">교차로 50m 전부터 화살표가 나옵니다</div>
   </div>
 
+  <button id="cam-toggle" class="btn-primary btn-block" type="button">카메라 켜기</button>
+  <div class="camera" id="camera-box" hidden>
+    <video id="video" autoplay playsinline muted></video>
+    <div class="overlay">
+      <svg id="cam-arrow" viewBox="0 0 120 120" aria-hidden="true"></svg>
+      <span id="cam-dir">-</span>
+    </div>
+  </div>
+
   <div class="log" id="log" role="status" aria-live="polite"></div>
 
   <section class="steps-box" aria-label="안내 순서">
@@ -170,14 +194,6 @@
     <p class="map-note" id="map-note"></p>
   </div>
 
-  <div class="camera" id="camera-box" hidden>
-    <video id="video" autoplay playsinline muted></video>
-    <div class="overlay">
-      <svg id="cam-arrow" viewBox="0 0 120 120" aria-hidden="true"></svg>
-      <span id="cam-dir">-</span>
-    </div>
-  </div>
-
   <div class="btn-row">
     <button id="live" class="btn-primary" type="button">실제 위치로 안내</button>
     <button id="sim" class="btn-secondary" type="button">시뮬레이션</button>
@@ -187,7 +203,6 @@
     <button id="compass" class="btn-tertiary" type="button">방향 센서 켜기</button>
   </div>
   <div class="btn-row">
-    <button id="cam-toggle" class="btn-secondary" type="button">카메라 보기</button>
     <button id="voice-test" class="btn-secondary" type="button">음성 테스트</button>
     <button id="mute" class="btn-tertiary" type="button">음성 끄기</button>
     <button id="stop" class="btn-tertiary" type="button">안내 중지</button>
@@ -203,6 +218,37 @@
   <p class="status" id="status"></p>
 </main>
 
+<main id="view-settings" hidden>
+  <section class="turn-card">
+    <div class="turn-dir" style="margin:0">화면 설정</div>
+    <div class="turn-meta">이 기기에만 저장됩니다.</div>
+  </section>
+  <div>
+    <span class="label">화살표 크기</span>
+    <div class="seg" role="group" aria-label="화살표 크기">
+      <button type="button" class="btn-tertiary" data-arrow="112" aria-pressed="false">보통</button>
+      <button type="button" class="btn-tertiary" data-arrow="160" aria-pressed="false">크게</button>
+      <button type="button" class="btn-tertiary" data-arrow="210" aria-pressed="false">아주 크게</button>
+    </div>
+  </div>
+  <div>
+    <span class="label">안내 글자 크기</span>
+    <div class="seg" role="group" aria-label="안내 글자 크기">
+      <button type="button" class="btn-tertiary" data-zoom="1" aria-pressed="false">보통</button>
+      <button type="button" class="btn-tertiary" data-zoom="1.2" aria-pressed="false">크게</button>
+      <button type="button" class="btn-tertiary" data-zoom="1.4" aria-pressed="false">아주 크게</button>
+    </div>
+  </div>
+  <div>
+    <span class="label">음성 안내</span>
+    <div class="seg" role="group" aria-label="음성 안내">
+      <button type="button" class="btn-tertiary" data-voice="on" aria-pressed="false">켜기</button>
+      <button type="button" class="btn-tertiary" data-voice="off" aria-pressed="false">끄기</button>
+    </div>
+  </div>
+  <button id="settings-close" class="btn-primary btn-block" type="button">닫기</button>
+</main>
+
 <dialog id="save-dialog" aria-labelledby="save-title">
   <h2 id="save-title">도착했어요</h2>
   <p id="save-summary" class="notice"></p>
@@ -216,8 +262,8 @@
   </div>
 </dialog>
 
-<script src="config.js?v=8" onerror="window.APP_CONFIG = window.APP_CONFIG || {};"></script>
-<script src="nav.js?v=8"></script>
-<script src="app.js?v=8"></script>
+<script src="config.js?v=10" onerror="window.APP_CONFIG = window.APP_CONFIG || {};"></script>
+<script src="nav.js?v=10"></script>
+<script src="app.js?v=10"></script>
 </body>
 </html>

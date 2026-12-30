@@ -209,16 +209,112 @@
     $('log').textContent = '';
   });
 
+  var currentView = 'setup';
   function showView(name) {
-    $('view-setup').hidden = name !== 'setup';
-    $('view-guide').hidden = name !== 'guide';
+    ['setup', 'guide', 'settings'].forEach(function (v) { $('view-' + v).hidden = v !== name; });
+    if (name !== 'settings') currentView = name;
+    $('settings-btn').hidden = name === 'settings';
+    $('back').hidden = name !== 'guide';
     if (name === 'setup') {
       stopAll();
       $('title').textContent = '목적지 설정';
-      $('back').hidden = true;
+      initSetupMap();
+    } else if (name === 'guide') {
+      $('title').textContent = '교차로 안내';
+    } else {
+      $('title').textContent = '화면 설정';
     }
   }
   $('back').addEventListener('click', function () { showView('setup'); });
+  $('settings-btn').addEventListener('click', function () { showView('settings'); });
+  $('settings-close').addEventListener('click', function () { showView(currentView); });
+
+  // ---------- 지도에서 출발지·도착지 고르기 ----------
+  var SETUP = { map: null, markers: { start: null, dest: null } };
+  var pickTarget = 'dest';
+
+  function setPick(t) {
+    pickTarget = t;
+    $('pick-start').setAttribute('aria-pressed', String(t === 'start'));
+    $('pick-dest').setAttribute('aria-pressed', String(t === 'dest'));
+  }
+  $('pick-start').addEventListener('click', function () { setPick('start'); });
+  $('pick-dest').addEventListener('click', function () { setPick('dest'); });
+
+  function nearestPlace(lat, lon, maxM) {
+    var best = null, bd = maxM;
+    allPlaces().forEach(function (p) {
+      var d = Math.hypot((p.lat - lat) * 111000, (p.lon - lon) * 88400);
+      if (d < bd) { bd = d; best = p; }
+    });
+    return best;
+  }
+
+  function pickAt(k, lat, lon) {
+    var err = $('setup-error');
+    err.textContent = '';
+    if (!inGangdong(lat, lon)) { err.textContent = '강동구 밖은 고를 수 없어요. 강동구 안을 눌러 주세요.'; return; }
+    var near = nearestPlace(lat, lon, 150);
+    var place = near ? { name: near.name, lat: near.lat, lon: near.lon } : { name: '지도에서 고른 곳', lat: lat, lon: lon };
+    state[pickTarget] = place;
+    $(pickTarget + '-input').value = place.name;
+    $(pickTarget + '-chosen').textContent = '선택: ' + place.name;
+    if (SETUP.markers[pickTarget]) SETUP.markers[pickTarget].setMap(null);
+    SETUP.markers[pickTarget] = new k.maps.Marker({
+      position: new k.maps.LatLng(place.lat, place.lon), map: SETUP.map,
+      title: pickTarget === 'start' ? '출발' : '도착'
+    });
+  }
+
+  function initSetupMap() {
+    var el = $('setup-map');
+    if (!kakaoKey()) {
+      el.hidden = true;
+      $('setup-note').textContent = '카카오 지도 키가 없어 지도에서 고를 수 없어요. 장소 이름을 입력하세요.';
+      return;
+    }
+    loadKakao().then(function (k) {
+      el.hidden = false;
+      if (!SETUP.map) {
+        SETUP.map = new k.maps.Map(el, { center: new k.maps.LatLng(37.5301, 127.1238), level: 6 });
+        k.maps.event.addListener(SETUP.map, 'click', function (e) {
+          pickAt(k, e.latLng.getLat(), e.latLng.getLng());
+        });
+      }
+      SETUP.map.relayout();
+    }, function () {
+      el.hidden = true;
+      $('setup-note').textContent = '카카오 지도를 불러오지 못했어요. 장소 이름을 입력하세요.';
+    });
+  }
+
+  // ---------- 화면 설정 (저장됨) ----------
+  var PREF_KEY = 'bikeNav.prefs';
+  var prefs = { arrow: 112, zoom: 1, voice: true };
+  try { Object.assign(prefs, JSON.parse(localStorage.getItem(PREF_KEY) || '{}')); } catch (e) { /* 무시 */ }
+
+  function applyPrefs() {
+    document.documentElement.style.setProperty('--arrow-px', prefs.arrow + 'px');
+    ['.turn-card', '.arrow-bar', '.log', '.steps-box', '.camera .overlay'].forEach(function (sel) {
+      document.querySelectorAll(sel).forEach(function (e) { e.style.zoom = prefs.zoom; });
+    });
+    muted = !prefs.voice;
+    if (muted && 'speechSynthesis' in window) window.speechSynthesis.cancel();
+    $('mute').textContent = muted ? '음성 켜기' : '음성 끄기';
+    document.querySelectorAll('[data-arrow]').forEach(function (b) { b.setAttribute('aria-pressed', String(Number(b.dataset.arrow) === prefs.arrow)); });
+    document.querySelectorAll('[data-zoom]').forEach(function (b) { b.setAttribute('aria-pressed', String(Number(b.dataset.zoom) === prefs.zoom)); });
+    document.querySelectorAll('[data-voice]').forEach(function (b) { b.setAttribute('aria-pressed', String((b.dataset.voice === 'on') === prefs.voice)); });
+  }
+  function savePrefs() { try { localStorage.setItem(PREF_KEY, JSON.stringify(prefs)); } catch (e) { /* 무시 */ } }
+  document.querySelectorAll('[data-arrow]').forEach(function (b) {
+    b.addEventListener('click', function () { prefs.arrow = Number(b.dataset.arrow); savePrefs(); applyPrefs(); });
+  });
+  document.querySelectorAll('[data-zoom]').forEach(function (b) {
+    b.addEventListener('click', function () { prefs.zoom = Number(b.dataset.zoom); savePrefs(); applyPrefs(); });
+  });
+  document.querySelectorAll('[data-voice]').forEach(function (b) {
+    b.addEventListener('click', function () { prefs.voice = b.dataset.voice === 'on'; savePrefs(); applyPrefs(); });
+  });
 
   // ---------- 지도와 화살표 ----------
   // ---------- 카카오 지도 ----------
@@ -601,6 +697,7 @@
   $('stop').addEventListener('click', function () { stopAll(); setStatus('안내를 멈췄습니다.'); });
   $('mute').addEventListener('click', function () {
     muted = !muted;
+    prefs.voice = !muted; savePrefs();
     $('mute').textContent = muted ? '음성 켜기' : '음성 끄기';
     if (muted && 'speechSynthesis' in window) window.speechSynthesis.cancel();
   });
@@ -608,28 +705,41 @@
   // ---------- 카메라 ----------
   function showCamHint() { $('cam-dir').textContent = '-'; }
 
+  function startCamera() {
+    var md = navigator.mediaDevices;
+    if (!md || !md.getUserMedia) return Promise.reject({ name: 'NoSupport' });
+    return md.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false })
+      .catch(function (e) {
+        // 후면 카메라가 없으면 기본 카메라로 다시 시도
+        if (e && (e.name === 'OverconstrainedError' || e.name === 'NotFoundError')) {
+          return md.getUserMedia({ video: true, audio: false });
+        }
+        throw e;
+      });
+  }
+
   $('cam-toggle').addEventListener('click', function () {
     if (camOn) { stopCamera(); return; }
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      setStatus('이 브라우저에서는 카메라를 쓸 수 없습니다.');
-      return;
-    }
-    navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false })
-      .then(function (s) {
-        stream = s;
-        var v = $('video');
-        v.srcObject = s;
-        $('camera-box').hidden = false;
-        camOn = true;
-        $('cam-toggle').textContent = '카메라 끄기';
-        var p = v.play();
-        if (p && p.catch) p.catch(function () { setStatus('카메라 화면을 재생하지 못했습니다. 화면을 한 번 터치하세요.'); });
-        renderNow();
-      }).catch(function (err) {
-        var msg = { NotAllowedError: '카메라 권한이 꺼져 있어요. 사파리 주소창 aA > 웹사이트 설정에서 카메라를 허용하세요.',
-          NotFoundError: '카메라를 찾지 못했어요.', NotReadableError: '다른 앱이 카메라를 쓰고 있어요.' };
-        setStatus((err && msg[err.name]) || '카메라를 켜지 못했습니다. (' + (err && err.name ? err.name : '알 수 없음') + ')');
-      });
+    var box = $('camera-box');
+    box.hidden = false;
+    setStatus('카메라를 켜는 중입니다. 권한 창이 뜨면 허용을 누르세요.');
+    startCamera().then(function (s) {
+      stream = s;
+      camOn = true;
+      var v = $('video');
+      v.srcObject = s;
+      $('cam-toggle').textContent = '카메라 끄기';
+      setStatus('');
+      var p = v.play();
+      if (p && p.catch) p.catch(function () { setStatus('카메라 화면을 재생하지 못했습니다. 화면을 한 번 터치하세요.'); });
+      renderNow();
+    }).catch(function (err) {
+      box.hidden = true;
+      var msg = { NoSupport: '이 브라우저에서는 카메라를 쓸 수 없습니다. 아이폰 사파리로 여세요.',
+        NotAllowedError: '카메라 권한이 꺼져 있어요. 사파리 주소창 aA > 웹사이트 설정에서 카메라를 허용하세요.',
+        NotFoundError: '카메라를 찾지 못했어요.', NotReadableError: '다른 앱이 카메라를 쓰고 있어요.' };
+      setStatus((err && msg[err.name]) || '카메라를 켜지 못했습니다. (' + (err && err.name ? err.name : '알 수 없음') + ')');
+    });
   });
 
   // 방향 센서: iOS는 사용자 터치 안에서 권한을 요청해야 함
@@ -672,7 +782,7 @@
     stream = null; camOn = false;
     $('video').srcObject = null;
     $('camera-box').hidden = true;
-    $('cam-toggle').textContent = '카메라 보기';
+    $('cam-toggle').textContent = '카메라 켜기';
   }
 
   // ---------- 도착과 기록 ----------
@@ -707,6 +817,8 @@
   $('close-dialog').addEventListener('click', function () { $('save-dialog').close(); });
 
   // 기본 화면 상태
+  applyPrefs();
+  showView('setup');
   updateFindButton();
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () {});
 })();
