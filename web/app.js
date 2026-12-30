@@ -326,7 +326,11 @@
   function showTab(name) {
     document.querySelectorAll('#view-guide [data-tab]').forEach(function (s) { s.hidden = s.dataset.tab !== name; });
     document.querySelectorAll('#view-guide [data-show]').forEach(function (b) { b.setAttribute('aria-selected', String(b.dataset.show === name)); });
-    if (name === 'map' && KAKAO.map) KAKAO.map.relayout();
+    // 지도 탭은 숨겨진 상태에서 그려져 크기가 0이므로, 보일 때 다시 맞춤
+    if (name === 'map' && KAKAO.map) {
+      KAKAO.map.relayout();
+      if (KAKAO.bounds) KAKAO.map.setBounds(KAKAO.bounds, 40, 40, 40, 40);
+    }
   }
   document.querySelectorAll('#view-guide [data-show]').forEach(function (b) {
     b.addEventListener('click', function () { showTab(b.dataset.show); });
@@ -413,6 +417,7 @@
     });
     var bounds = new k.maps.LatLngBounds();
     path.forEach(function (ll) { bounds.extend(ll); });
+    KAKAO.bounds = bounds;
     KAKAO.map.setBounds(bounds, 40, 40, 40, 40);
     $('map-note').textContent = '파란 선: 추천 자전거 경로 · 빨간 점: 도착 · 말풍선: 다음 교차로';
   }
