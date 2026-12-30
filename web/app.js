@@ -1,0 +1,415 @@
+// 화면과 실제 동작 연결 (설정 → 경로 찾기 → 안내)
+(function () {
+  'use strict';
+  var N = window.BikeNav;
+  var $ = function (id) { return document.getElementById(id); };
+  var SVG_NS = 'http://www.w3.org/2000/svg';
+  var DEFAULT_KMH = 15;
+  var END_TOLERANCE_M = 15;
+
+  var G = null, PLACES = [];
+  var state = { start: null, dest: null, destNode: -1 };
+  var route = null, along = 0, lastAlong = 0, voices = [];
+  var mode = 'idle';            // idle | sim | live
+  var muted = false, camOn = false, stream = null;
+  var watchId = null, simRaf = null, lastTs = null, tracker = null;
+  var startedAt = 0, reroutes = 0;
+
+  // ---------- 데이터 ----------
+  function setStatus(text) { $('status').textContent = text || ''; }
+
+  Promise.all([
+    fetch('data/graph.json').then(function (r) { return r.json(); }),
+    fetch('data/places.json').then(function (r) { return r.json(); })
+  ]).then(function (res) {
+    G = new N.Graph(res[0]);
+    PLACES = res[1];
+    $('load-status').textContent = '지도 준비 완료. 출발지와 도착지를 입력하세요.';
+    updateFindButton();
+  }).catch(function () {
+    $('load-status').textContent = '지도 데이터를 불러오지 못했습니다. 네트워크를 확인하고 새로고침하세요.';
+  });
+
+  // ---------- 장소 검색 ----------
+  var CAT = { station: '역', hospital: '병원', school: '학교', library: '도서관', park: '공원', community_centre: '시설' };
+
+  function setupSuggest(inputId, listId, chosenId, field) {
+    var input = $(inputId), list = $(listId);
+    input.addEventListener('input', function () {
+      var q = input.value.trim().toLowerCase();
+      if (state[field] && state[field].name !== input.value.trim()) {
+        state[field] = null; $(chosenId).textContent = '';
+      }
+      if (field === 'start') input.removeAttribute('aria-invalid');
+      list.innerHTML = '';
+      if (!q) { list.hidden = true; updateFindButton(); return; }
+      var hits = PLACES.filter(function (p) { return p.name.toLowerCase().indexOf(q) !== -1; }).slice(0, 8);
+      hits.forEach(function (p) {
+        var li = document.createElement('li');
+        var b = document.createElement('button');
+        b.type = 'button';
+        var name = document.createElement('span');
+        name.textContent = p.name;
+        var cat = document.createElement('span');
+        cat.className = 'cat';
+        cat.textContent = CAT[p.cat] || '';
+        b.appendChild(name); b.appendChild(cat);
+        b.addEventListener('click', function () {
+          state[field] = p;
+          input.value = p.name;
+          $(chosenId).textContent = '선택: ' + p.name;
+          list.hidden = true;
+          updateFindButton();
+        });
+        li.appendChild(b); list.appendChild(li);
+      });
+      list.hidden = hits.length === 0;
+      updateFindButton();
+    });
+  }
+  setupSuggest('start-input', 'start-suggest', 'start-chosen', 'start');
+  setupSuggest('dest-input', 'dest-suggest', 'dest-chosen', 'dest');
+
+  function updateFindButton() {
+    $('find').disabled = !(G && state.start && state.dest);
+  }
+
+  // 현재 위치를 출발지로
+  $('use-here').addEventListener('click', function () {
+    if (!navigator.geolocation) { $('setup-error').textContent = '이 기기에서는 위치 정보를 쓸 수 없습니다.'; return; }
+    $('setup-error').textContent = '';
+    navigator.geolocation.getCurrentPosition(function (pos) {
+      state.start = { name: '현재 위치', lat: pos.coords.latitude, lon: pos.coords.longitude, cat: 'here' };
+      $('start-input').value = '현재 위치';
+      $('start-chosen').textContent = '선택: 현재 위치';
+      $('start-suggest').hidden = true;
+      updateFindButton();
+    }, function () {
+      $('setup-error').textContent = '위치 권한을 허용해 주세요.';
+    }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
+  });
+
+  // ---------- 경로 찾기 ----------
+  $('find').addEventListener('click', function () {
+    var err = $('setup-error');
+    err.textContent = '';
+    var s = G.nearest(state.start.lat, state.start.lon, 300);
+    var t = G.nearest(state.dest.lat, state.dest.lon, 300);
+    if (s < 0 || t < 0) {
+      err.textContent = '강동구 안의 출발지와 도착지만 안내할 수 있어요.';
+      return;
+    }
+    if (s === t) { err.textContent = '출발지와 도착지가 같은 곳입니다.'; return; }
+    var path = G.shortestPath(s, t);
+    if (!path) { err.textContent = '이 두 곳을 잇는 자전거 경로를 찾지 못했어요.'; return; }
+    state.destNode = t;
+    route = N.buildRoute(G, path);
+    along = 0; lastAlong = 0; reroutes = 0;
+    resetVoices();
+    showView('guide');
+    $('title').textContent = '교차로 안내';
+    $('back').hidden = false;
+    drawMap();
+    renderNow();
+    setStatus('안내 방식을 고르세요. 실제 위치는 위치 권한이 필요합니다.');
+    $('log').textContent = '';
+  });
+
+  function showView(name) {
+    $('view-setup').hidden = name !== 'setup';
+    $('view-guide').hidden = name !== 'guide';
+    if (name === 'setup') {
+      stopAll();
+      $('title').textContent = '목적지 설정';
+      $('back').hidden = true;
+    }
+  }
+  $('back').addEventListener('click', function () { showView('setup'); });
+
+  // ---------- 지도와 화살표 ----------
+  function drawMap() {
+    var svg = $('map');
+    svg.innerHTML = '';
+    var c = route.coords;
+    var lats = c.map(function (p) { return p[0]; }), lons = c.map(function (p) { return p[1]; });
+    var minLat = Math.min.apply(null, lats), maxLat = Math.max.apply(null, lats);
+    var minLon = Math.min.apply(null, lons), maxLon = Math.max.apply(null, lons);
+    var kx = Math.cos((minLat + maxLat) / 2 * Math.PI / 180);
+    var span = Math.max((maxLon - minLon) * kx, maxLat - minLat) || 1;
+    var pad = 24, size = 300 - pad * 2;
+    function xy(p) {
+      return [pad + (p[1] - minLon) * kx / span * size, 300 - pad - (p[0] - minLat) / span * size];
+    }
+    var pts = c.map(xy);
+    var line = document.createElementNS(SVG_NS, 'polyline');
+    line.setAttribute('points', pts.map(function (p) { return p.join(','); }).join(' '));
+    line.setAttribute('fill', 'none'); line.setAttribute('stroke', '#256ef4');
+    line.setAttribute('stroke-width', '6'); line.setAttribute('stroke-linejoin', 'round');
+    svg.appendChild(line);
+    // 출발과 도착 표시
+    [[pts[0], '#228738'], [pts[pts.length - 1], '#d63d4a']].forEach(function (pair) {
+      var m = document.createElementNS(SVG_NS, 'circle');
+      m.setAttribute('cx', pair[0][0]); m.setAttribute('cy', pair[0][1]); m.setAttribute('r', '7');
+      m.setAttribute('fill', pair[1]); m.setAttribute('stroke', '#fff'); m.setAttribute('stroke-width', '2');
+      svg.appendChild(m);
+    });
+    var dot = document.createElementNS(SVG_NS, 'circle');
+    dot.id = 'me'; dot.setAttribute('r', '9'); dot.setAttribute('fill', '#1e2124');
+    dot.setAttribute('stroke', '#fff'); dot.setAttribute('stroke-width', '3');
+    svg.appendChild(dot);
+    route.mapXY = xy;
+    route.mapPts = pts;
+    setDot(0, route.coords[0]);
+  }
+
+  function setDot(_along, latlon) {
+    if (!route || !route.mapXY) return;
+    var p = route.mapXY(latlon);
+    var d = $('me');
+    if (d) { d.setAttribute('cx', p[0]); d.setAttribute('cy', p[1]); }
+  }
+
+  // 진행 거리에 해당하는 위치 (시뮬레이션용)
+  function pointAt(d) {
+    var cum = route.cum, c = route.coords;
+    if (d <= 0) return c[0];
+    if (d >= route.total) return c[c.length - 1];
+    var i = 0;
+    while (i < cum.length - 2 && cum[i + 1] < d) i++;
+    var seg = cum[i + 1] - cum[i] || 1;
+    var t = (d - cum[i]) / seg;
+    return [c[i][0] + (c[i + 1][0] - c[i][0]) * t, c[i][1] + (c[i + 1][1] - c[i][1]) * t];
+  }
+
+  var ARROWS = {
+    '좌회전': 'M80 96 V52 H40 M58 30 L34 52 L58 74',
+    '우회전': 'M40 96 V52 H80 M62 30 L86 52 L62 74',
+    'U턴': 'M44 96 V46 Q44 22 62 22 Q80 22 80 46 V96 M64 76 L80 96 L96 76',
+    '직진': 'M60 100 V24 M38 46 L60 24 L82 46'
+  };
+  function drawArrow(svg, dir) {
+    var d = ARROWS[dir] || ARROWS['직진'];
+    svg.innerHTML = '<path d="' + d + '" fill="none" stroke="#256ef4" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>';
+  }
+
+  // ---------- 음성 ----------
+  function resetVoices() {
+    voices = route.instructions.filter(function (i) { return i.kind === 'voice'; })
+      .map(function (i) { return { at: i.at, text: i.text, done: false }; });
+  }
+
+  function speak(text) {
+    $('log').textContent = text;
+    if (muted || !text || !('speechSynthesis' in window)) return;
+    window.speechSynthesis.cancel();
+    var u = new SpeechSynthesisUtterance(text);
+    u.lang = 'ko-KR';
+    window.speechSynthesis.speak(u);
+  }
+
+  // ---------- 진행 계산과 화면 갱신 ----------
+  function expectedMps() {
+    var rides = loadRides();
+    if (!rides.length) return DEFAULT_KMH / 3.6;
+    var sum = rides.reduce(function (a, r) { return a + r.avg_kmh; }, 0);
+    return (sum / rides.length) / 3.6;
+  }
+
+  function renderNow() {
+    if (!route) return;
+    if (along >= route.total - END_TOLERANCE_M) {
+      $('dist').textContent = '도착';
+      $('dir').textContent = '목적지에 도착했어요';
+      $('meta').textContent = '';
+      $('hint').textContent = '';
+      $('arrow').innerHTML = '';
+      $('camera-box').hidden = true;
+      return;
+    }
+    var next = N.nextTurn(route, along);
+    var remainTotal = Math.max(0, route.total - along);
+    var mins = Math.max(1, Math.round(remainTotal / expectedMps() / 60));
+    $('meta').textContent = '도착까지 ' + Math.round(remainTotal / 10) * 10 + 'm · 약 ' + mins + '분';
+    var showArrow = next && along >= next.arrowFrom;
+    if (next) {
+      var remain = Math.max(0, Math.round((next.dist - along) / 10) * 10);
+      $('dist').textContent = remain + 'm';
+      $('dir').textContent = next.dir + ' 교차로';
+      $('hint').textContent = showArrow ? '하단 화살표: ' + next.dir + ' (교차로 50m 안)' : '교차로 50m 전부터 화살표가 나옵니다';
+      if (showArrow) { drawArrow($('arrow'), next.dir); drawArrow($('cam-arrow'), next.dir); }
+      $('cam-dir').textContent = showArrow ? next.dir + ' · ' + remain + 'm' : '직진';
+    } else {
+      $('dist').textContent = Math.round(remainTotal / 10) * 10 + 'm';
+      $('dir').textContent = '직진';
+      $('hint').textContent = '교차로 없이 목적지까지 직진';
+      $('arrow').innerHTML = '';
+      drawArrow($('cam-arrow'), '직진');
+      $('cam-dir').textContent = '직진';
+    }
+    if (!showArrow) $('arrow').innerHTML = '';
+  }
+
+  function advance(newAlong) {
+    along = Math.max(lastAlong, Math.min(route.total, newAlong));
+    lastAlong = along;
+    voices.forEach(function (v) {
+      if (!v.done && along >= v.at) { v.done = true; speak(v.text); }
+    });
+    renderNow();
+    if (along >= route.total - END_TOLERANCE_M) arrive();
+  }
+
+  // ---------- 시뮬레이션 ----------
+  // 도착 후 다시 시작하면 처음부터
+  function restartIfFinished() {
+    if (route && along >= route.total - END_TOLERANCE_M) {
+      along = 0; lastAlong = 0; resetVoices(); renderNow();
+    }
+  }
+
+  function startSim() {
+    stopAll();
+    restartIfFinished();
+    mode = 'sim';
+    showCamHint();
+    setStatus('시뮬레이션 중: 미리 정한 경로를 따라 이동합니다.');
+    startedAt = Date.now();
+    lastTs = null;
+    var step = function (ts) {
+      if (mode !== 'sim') return;
+      if (lastTs === null) lastTs = ts;
+      var dt = (ts - lastTs) / 1000; lastTs = ts;
+      var mult = parseFloat($('speed').value) || 1;
+      var next = along + dt * (DEFAULT_KMH / 3.6) * mult;
+      advance(next);
+      if (mode === 'sim') { setDot(along, pointAt(along)); simRaf = requestAnimationFrame(step); }
+    };
+    simRaf = requestAnimationFrame(step);
+  }
+
+  // ---------- 실제 위치 ----------
+  function startLive() {
+    if (!navigator.geolocation) { setStatus('이 기기에서는 위치 정보를 쓸 수 없습니다.'); return; }
+    stopAll();
+    restartIfFinished();
+    mode = 'live';
+    tracker = new N.OffRouteTracker();
+    startedAt = Date.now();
+    setStatus('실제 위치를 기다리는 중입니다.');
+    watchId = navigator.geolocation.watchPosition(onFix, function () {
+      setStatus('위치 권한이 없거나 신호가 없습니다. 설정에서 위치 권한을 허용하세요.');
+    }, { enableHighAccuracy: true, maximumAge: 1000, timeout: 20000 });
+  }
+
+  function onFix(pos) {
+    if (mode !== 'live' || !route) return;
+    var lat = pos.coords.latitude, lon = pos.coords.longitude;
+    var ts = (pos.timestamp || Date.now()) / 1000;
+    var p = N.project(route, lat, lon);
+    if (tracker.update(p.off, ts)) {
+      rerouteFrom(lat, lon);
+      return;
+    }
+    setDot(p.along, pointAt(p.along));
+    setStatus('GPS 정확도 약 ' + Math.round(pos.coords.accuracy) + 'm · 경로에서 ' + Math.round(p.off) + 'm');
+    advance(p.along);
+  }
+
+  function rerouteFrom(lat, lon) {
+    var s = G.nearest(lat, lon, 300);
+    if (s < 0) { setStatus('경로를 벗어났지만 안내 구역 밖입니다.'); return; }
+    var path = G.shortestPath(s, state.destNode);
+    if (!path) { setStatus('다시 경로를 찾지 못했습니다.'); return; }
+    reroutes++;
+    route = N.buildRoute(G, path);
+    along = 0; lastAlong = 0;
+    resetVoices();
+    drawMap();
+    tracker = new N.OffRouteTracker();
+    speak('경로를 다시 찾고 있어요');
+    setStatus('경로를 다시 계산했습니다 (' + reroutes + '회).');
+    renderNow();
+  }
+
+  function stopAll() {
+    mode = 'idle';
+    if (simRaf) cancelAnimationFrame(simRaf);
+    simRaf = null;
+    if (watchId !== null) navigator.geolocation.clearWatch(watchId);
+    watchId = null;
+    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+  }
+
+  $('sim').addEventListener('click', function () { if (route) startSim(); });
+  $('live').addEventListener('click', function () { if (route) startLive(); });
+  $('stop').addEventListener('click', function () { stopAll(); setStatus('안내를 멈췄습니다.'); });
+  $('mute').addEventListener('click', function () {
+    muted = !muted;
+    $('mute').textContent = muted ? '음성 켜기' : '음성 끄기';
+    if (muted && 'speechSynthesis' in window) window.speechSynthesis.cancel();
+  });
+
+  // ---------- 카메라 ----------
+  function showCamHint() { $('cam-dir').textContent = '-'; }
+
+  $('cam-toggle').addEventListener('click', function () {
+    if (camOn) { stopCamera(); return; }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      setStatus('이 브라우저에서는 카메라를 쓸 수 없습니다.');
+      return;
+    }
+    navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false })
+      .then(function (s) {
+        stream = s;
+        $('video').srcObject = s;
+        $('camera-box').hidden = false;
+        camOn = true;
+        $('cam-toggle').textContent = '카메라 끄기';
+      }).catch(function () {
+        setStatus('카메라 권한을 허용해 주세요.');
+      });
+  });
+
+  function stopCamera() {
+    if (stream) stream.getTracks().forEach(function (t) { t.stop(); });
+    stream = null; camOn = false;
+    $('video').srcObject = null;
+    $('camera-box').hidden = true;
+    $('cam-toggle').textContent = '카메라 보기';
+  }
+
+  // ---------- 도착과 기록 ----------
+  function loadRides() {
+    try { return JSON.parse(localStorage.getItem('bikeNav.rides') || '[]'); } catch (e) { return []; }
+  }
+
+  function arrive() {
+    if (mode === 'idle') return;
+    stopAll();
+    var secs = Math.max(1, Math.round((Date.now() - startedAt) / 1000));
+    var km = route.total / 1000;
+    var kmh = Math.round(km / (secs / 3600) * 10) / 10;
+    speak('목적지에 도착했어요');
+    $('save-summary').textContent = '거리 ' + Math.round(route.total) + 'm · 시간 ' + Math.round(secs / 60) + '분 · 평균 ' + kmh + 'km/h';
+    $('consent').checked = false;
+    $('save-ride').disabled = true;
+    $('save-dialog').showModal();
+    $('save-dialog').dataset.summary = JSON.stringify({ distance_m: Math.round(route.total), seconds: secs, avg_kmh: kmh, mode: 'sim' });
+  }
+
+  $('consent').addEventListener('change', function () { $('save-ride').disabled = !this.checked; });
+  $('save-ride').addEventListener('click', function () {
+    var rec = JSON.parse($('save-dialog').dataset.summary || '{}');
+    rec.saved_at = new Date().toISOString();
+    rec.start = state.start && state.start.name; rec.dest = state.dest && state.dest.name;
+    var rides = loadRides(); rides.push(rec);
+    localStorage.setItem('bikeNav.rides', JSON.stringify(rides.slice(-50)));
+    setStatus('기록을 이 기기에 저장했습니다. 서버 저장은 다음 단계에서 연결합니다.');
+    $('save-dialog').close();
+  });
+  $('close-dialog').addEventListener('click', function () { $('save-dialog').close(); });
+
+  // 기본 화면 상태
+  updateFindButton();
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () {});
+})();
