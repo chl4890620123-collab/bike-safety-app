@@ -74,6 +74,9 @@
   .map svg { width: 100%; height: auto; display: block; }
   #kakao-map { width: 100%; height: 320px; border-radius: 8px; overflow: hidden; }
   .map-note { font-size: 13px; color: var(--muted); margin: 6px 4px 0; }
+  .turn-tag { background: #fff; border: 2px solid var(--primary); color: var(--primary-hover); border-radius: 6px;
+    padding: 2px 6px; font-size: 13px; font-weight: 700; white-space: nowrap; }
+  .turn-tag.now { background: var(--primary); color: #fff; }
 
   .camera { position: relative; border-radius: 12px; overflow: hidden; background: #000; aspect-ratio: 3 / 4; }
   .camera video { width: 100%; height: 100%; object-fit: cover; display: block; }
@@ -180,6 +183,10 @@
     <button id="sim" class="btn-secondary" type="button">시뮬레이션</button>
   </div>
   <div class="btn-row">
+    <button id="reroute" class="btn-secondary" type="button">경로 다시 찾기</button>
+    <button id="compass" class="btn-tertiary" type="button">방향 센서 켜기</button>
+  </div>
+  <div class="btn-row">
     <button id="cam-toggle" class="btn-secondary" type="button">카메라 보기</button>
     <button id="voice-test" class="btn-secondary" type="button">음성 테스트</button>
     <button id="mute" class="btn-tertiary" type="button">음성 끄기</button>
@@ -209,8 +216,8 @@
   </div>
 </dialog>
 
-<script src="config.js?v=7" onerror="window.APP_CONFIG = window.APP_CONFIG || {};"></script>
-<script src="nav.js?v=7"></script>
-<script src="app.js?v=7"></script>
+<script src="config.js?v=8" onerror="window.APP_CONFIG = window.APP_CONFIG || {};"></script>
+<script src="nav.js?v=8"></script>
+<script src="app.js?v=8"></script>
 </body>
 </html>

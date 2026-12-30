@@ -221,7 +221,19 @@
     return null;
   }
 
+  // 진행 거리 along 지점에서 앞쪽 step(m) 떨어진 지점까지의 방향 (카메라 화살표용)
+  function routeBearingAt(route, along, step) {
+    var c = route.coords, cum = route.cum;
+    var i = 0;
+    while (i < cum.length - 2 && cum[i + 1] < along) i++;
+    var j = i;
+    while (j < cum.length - 1 && cum[j] < along + step) j++;
+    if (j === i) j = Math.min(i + 1, c.length - 1);
+    return bearing(c[i][0], c[i][1], c[j][0], c[j][1]);
+  }
+
   var api = {
+    routeBearingAt: routeBearingAt,
     hav: hav, bearing: bearing, direction: direction,
     Graph: Graph, buildRoute: buildRoute, project: project,
     OffRouteTracker: OffRouteTracker, nextTurn: nextTurn,
