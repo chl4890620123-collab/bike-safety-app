@@ -19,6 +19,31 @@
   // ---------- 데이터 ----------
   function setStatus(text) { $('status').textContent = text || ''; }
 
+  // ---------- 아이콘 버튼 (글자 대신 그림, 이름은 aria-label로 읽힘) ----------
+  var ICON = {
+    arrow: '<path d="M12 3 5 12h4v9h6v-9h4z"/>',
+    text: '<text x="12" y="18" text-anchor="middle" font-size="16" font-weight="700" stroke="none">가</text>',
+    speaker: '<path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
+    compass: '<circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M15.5 8.5 13 13l-4.5 2.5L11 11z"/>',
+    camera: '<path d="M4 7h3l2-2h6l2 2h3v12H4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="12" cy="13" r="3.5" fill="none" stroke="currentColor" stroke-width="2"/>',
+    rec: '<circle cx="12" cy="12" r="7" fill="#d63d4a"/>',
+    stop: '<rect x="6.5" y="6.5" width="11" height="11" rx="2" fill="#d63d4a"/>'
+  };
+  var SLASH = '<path d="M4 4l16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>';
+  // slash: true면 사선을 그어 꺼진 상태를 보여 줌
+  function iconBtn(id, name, label, slash) {
+    var b = $(id);
+    b.innerHTML = '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="currentColor">' + ICON[name] + (slash ? SLASH : '') + '</svg>';
+    b.setAttribute('aria-label', label);
+    b.title = label;
+  }
+  iconBtn('arrow-toggle', 'arrow', '화살표 끄기', false);
+  iconBtn('text-toggle', 'text', '글자 끄기', false);
+  iconBtn('compass', 'compass', '방향 센서 켜기', true);
+  iconBtn('mute', 'speaker', '음성 끄기', false);
+  iconBtn('cam-toggle', 'camera', '카메라 켜기', true);
+  iconBtn('rec-toggle', 'rec', '녹화 시작', false);
+
   // 강동구 경계 안에 있는지 확인 (ray casting)
   function inRing(ring, lat, lon) {
     var inside = false;
@@ -391,11 +416,11 @@
     });
     document.body.classList.toggle('hide-arrow', !prefs.showArrow);
     document.body.classList.toggle('hide-text', !prefs.showText);
-    $('arrow-toggle').textContent = prefs.showArrow ? '화살표 끄기' : '화살표 켜기';
-    $('text-toggle').textContent = prefs.showText ? '글자 끄기' : '글자 켜기';
+    iconBtn('arrow-toggle', 'arrow', prefs.showArrow ? '화살표 끄기' : '화살표 켜기', !prefs.showArrow);
+    iconBtn('text-toggle', 'text', prefs.showText ? '글자 끄기' : '글자 켜기', !prefs.showText);
     muted = !prefs.voice;
     if (muted && 'speechSynthesis' in window) window.speechSynthesis.cancel();
-    $('mute').textContent = muted ? '음성 켜기' : '음성 끄기';
+    iconBtn('mute', 'speaker', muted ? '음성 켜기' : '음성 끄기', muted);
     $('arrow-pct').textContent = prefs.arrowPct + '%';
     $('text-pct').textContent = prefs.textPct + '%';
     document.querySelectorAll('[data-voice]').forEach(function (b) { b.setAttribute('aria-pressed', String((b.dataset.voice === 'on') === prefs.voice)); });
@@ -628,7 +653,7 @@
 
   $('voice-test').addEventListener('click', function () {
     unlockSpeech();
-    muted = false; $('mute').textContent = '음성 끄기';
+    muted = false; iconBtn('mute', 'speaker', '음성 끄기', false);
     speak('음성 안내 테스트입니다. 백오십 미터 앞 좌회전.');
   });
 
@@ -820,7 +845,7 @@
   $('mute').addEventListener('click', function () {
     muted = !muted;
     prefs.voice = !muted; savePrefs();
-    $('mute').textContent = muted ? '음성 켜기' : '음성 끄기';
+    iconBtn('mute', 'speaker', muted ? '음성 켜기' : '음성 끄기', muted);
     if (muted && 'speechSynthesis' in window) window.speechSynthesis.cancel();
   });
 
@@ -850,7 +875,7 @@
       camOn = true;
       var v = $('video');
       v.srcObject = s;
-      $('cam-toggle').textContent = '카메라 끄기';
+      iconBtn('cam-toggle', 'camera', '카메라 끄기', false);
       setStatus('');
       var p = v.play();
       if (p && p.catch) p.catch(function () { setStatus('카메라 화면을 재생하지 못했습니다. 화면을 한 번 터치하세요.'); });
@@ -872,7 +897,7 @@
         if (typeof e.webkitCompassHeading === 'number') heading = e.webkitCompassHeading;
         else if (typeof e.alpha === 'number') heading = (360 - e.alpha + 360) % 360;
       }, true);
-      $('compass').textContent = '방향 센서 켜짐';
+      iconBtn('compass', 'compass', '방향 센서 켜짐', false);
       setStatus('방향 센서를 켰습니다. 카메라 화살표가 폰 방향에 맞춰 돌아갑니다.');
     };
     if (window.DeviceOrientationEvent && typeof DeviceOrientationEvent.requestPermission === 'function') {
@@ -964,7 +989,7 @@
     REC.recorder.onstop = finishRec;
     REC.recorder.start(1000);
     drawRecFrame();
-    $('rec-toggle').textContent = '녹화 끝내기';
+    iconBtn('rec-toggle', 'stop', '녹화 끝내기', false);
     $('rec-result').hidden = true;
     setStatus('녹화 중입니다. 길안내는 계속 나옵니다.');
   }
@@ -987,7 +1012,7 @@
     a.download = 'bike-nav-' + stamp + '.' + ext;
     a.textContent = '영상 저장 (' + ext + ', ' + (Math.round(blob.size / 1048576 * 10) / 10) + 'MB)';
     $('rec-result').hidden = false;
-    $('rec-toggle').textContent = '녹화 시작';
+    iconBtn('rec-toggle', 'rec', '녹화 시작', false);
     setStatus('녹화를 마쳤습니다. 영상 저장을 누르면 기기에 내려받습니다.');
   }
 
@@ -1001,7 +1026,7 @@
     stream = null; camOn = false;
     $('video').srcObject = null;
     $('camera-box').hidden = true;
-    $('cam-toggle').textContent = '카메라 켜기';
+    iconBtn('cam-toggle', 'camera', '카메라 켜기', true);
   }
 
   // ---------- 도착과 기록 ----------
