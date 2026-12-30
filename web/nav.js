@@ -8,6 +8,8 @@
   'use strict';
 
   var FIRST_M = 150, NEAR_M = 50, MERGE_M = 30, STRAIGHT_DEG = 30, UTURN_DEG = 150;
+  var BIKE_ROAD_COST = 1; // 자전거도로(전용·겸용) 구간의 비용 배수
+  var OTHER_ROAD_COST = 3; // 일반 도로 구간은 같은 거리라도 비싸게 봐서, 자전거도로를 우선 추천
   var MATCH_OFF_M = 30;   // 경로에서 이 거리 이상 벗어나면 이탈
   var OFF_SEC = 5;        // 이탈 상태가 이 시간 이상 이어지면 재탐색
 
@@ -113,7 +115,9 @@
       if (u === t) break;
       var edges = this.adj[u];
       for (var k = 0; k < edges.length; k++) {
-        var v = edges[k][0], nd = d + edges[k][1];
+        var v = edges[k][0];
+        var isBike = edges[k][2] > 0;
+        var nd = d + edges[k][1] * (isBike ? BIKE_ROAD_COST : OTHER_ROAD_COST);
         if (nd < dist[v]) { dist[v] = nd; prev[v] = u; push([nd, v]); }
       }
     }
