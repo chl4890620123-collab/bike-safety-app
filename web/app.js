@@ -31,7 +31,8 @@
   });
 
   // ---------- 장소 검색 ----------
-  var CAT = { station: '역', hospital: '병원', school: '학교', library: '도서관', park: '공원', community_centre: '시설' };
+  // 장소 이름에 이미 '역', '학교' 등이 들어 있어서 분류 글자는 붙이지 않습니다.
+  var CAT = {};
 
   function setupSuggest(inputId, listId, chosenId, field) {
     var input = $(inputId), list = $(listId);
@@ -43,7 +44,9 @@
       if (field === 'start') input.removeAttribute('aria-invalid');
       list.innerHTML = '';
       if (!q) { list.hidden = true; updateFindButton(); return; }
-      var hits = PLACES.filter(function (p) { return p.name.toLowerCase().indexOf(q) !== -1; }).slice(0, 8);
+      var hits = PLACES.filter(function (p) { return p.name.toLowerCase().indexOf(q) !== -1; })
+        .sort(function (a, b) { return (b.cat === 'station') - (a.cat === 'station') || a.name.length - b.name.length; })
+        .slice(0, 8);
       hits.forEach(function (p) {
         var li = document.createElement('li');
         var b = document.createElement('button');
