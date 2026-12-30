@@ -85,6 +85,13 @@
   .arrow-bar .hint { font-size: 15px; color: var(--body); text-align: center; }
 
   .log { font-size: 15px; color: var(--body); min-height: 24px; }
+  .steps-box { border: 1px solid var(--hairline); border-radius: 12px; padding: 12px 16px; }
+  .steps-box h2 { font-size: 17px; margin: 0 0 8px; }
+  .steps { margin: 0; padding-left: 22px; font-size: 17px; }
+  .steps li { padding: 4px 0; }
+  .steps li.done { color: var(--muted); text-decoration: line-through; }
+  .steps li.now { color: var(--primary-hover); font-weight: 700; }
+  .steps .empty { list-style: none; padding-left: 0; color: var(--muted); font-size: 15px; }
   .status { font-size: 15px; color: var(--muted); }
 
   dialog { border: 0; border-radius: 12px; padding: 40px 24px 24px; width: min(92vw, 420px); box-shadow: 0 0.2rem 0 0 rgba(0,0,0,.1), 0 0.4rem .8rem 0 rgba(0,0,0,.1); color: var(--fg); }
@@ -147,6 +154,11 @@
 
   <div class="log" id="log" role="status" aria-live="polite"></div>
 
+  <section class="steps-box" aria-label="안내 순서">
+    <h2>안내 순서</h2>
+    <ol class="steps" id="steps"></ol>
+  </section>
+
   <div class="map"><svg id="map" viewBox="0 0 300 300" role="img" aria-label="경로 지도"></svg></div>
 
   <div class="camera" id="camera-box" hidden>
@@ -163,6 +175,7 @@
   </div>
   <div class="btn-row">
     <button id="cam-toggle" class="btn-secondary" type="button">카메라 보기</button>
+    <button id="voice-test" class="btn-secondary" type="button">음성 테스트</button>
     <button id="mute" class="btn-tertiary" type="button">음성 끄기</button>
     <button id="stop" class="btn-tertiary" type="button">안내 중지</button>
   </div>
@@ -190,7 +203,7 @@
   </div>
 </dialog>
 
-<script src="nav.js"></script>
-<script src="app.js"></script>
+<script src="nav.js?v=5"></script>
+<script src="app.js?v=5"></script>
 </body>
 </html>

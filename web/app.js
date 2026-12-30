@@ -97,7 +97,8 @@
   setupSuggest('dest-input', 'dest-suggest', 'dest-chosen', 'dest');
 
   function updateFindButton() {
-    $('find').disabled = !(G && $('start-input').value.trim() && $('dest-input').value.trim());
+    // 버튼은 항상 누를 수 있게 두고, 누르면 빠진 것을 알려 줌
+    $('find').disabled = false;
   }
   $('start-input').addEventListener('input', updateFindButton);
   $('dest-input').addEventListener('input', updateFindButton);
@@ -146,6 +147,9 @@
   $('find').addEventListener('click', function () {
     var err = $('setup-error');
     err.textContent = '';
+    if (!G) { err.textContent = '지도 데이터를 아직 불러오는 중입니다. 잠시 후 다시 누르세요.'; return; }
+    if (!$('start-input').value.trim()) { err.textContent = '출발지를 입력하거나 현재 위치를 누르세요.'; return; }
+    if (!$('dest-input').value.trim()) { err.textContent = '도착지를 입력하세요.'; return; }
     if (!state.start || state.start.name !== $('start-input').value.trim()) {
       state.start = resolvePlace($('start-input').value);
       if (state.start) $('start-chosen').textContent = '선택: ' + state.start.name;
@@ -273,8 +277,28 @@
     window.speechSynthesis.cancel();
     var u = new SpeechSynthesisUtterance(text);
     u.lang = 'ko-KR';
+    u.rate = 1;
     window.speechSynthesis.speak(u);
   }
+
+  // 아이폰은 사용자 터치 안에서 한 번 말해야 이후 음성이 나옵니다
+  function unlockSpeech() {
+    if (!('speechSynthesis' in window)) return;
+    var u = new SpeechSynthesisUtterance(' ');
+    u.lang = 'ko-KR';
+    window.speechSynthesis.speak(u);
+  }
+
+  function announceStart() {
+    var mins = Math.max(1, Math.round(route.total / expectedMps() / 60));
+    speak('경로 안내를 시작합니다. 목적지 ' + state.dest.name + ', 약 ' + mins + '분 거리입니다.');
+  }
+
+  $('voice-test').addEventListener('click', function () {
+    unlockSpeech();
+    muted = false; $('mute').textContent = '음성 끄기';
+    speak('음성 안내 테스트입니다. 백오십 미터 앞 좌회전.');
+  });
 
   // ---------- 진행 계산과 화면 갱신 ----------
   function expectedMps() {
@@ -284,8 +308,32 @@
     return (sum / rides.length) / 3.6;
   }
 
+  // 안내 순서 목록: 지난 교차로는 지워진 표시, 다음 교차로는 강조
+  function renderSteps() {
+    var ol = $('steps');
+    ol.innerHTML = '';
+    if (!route) return;
+    if (!route.turns.length) {
+      var e = document.createElement('li'); e.className = 'empty';
+      e.textContent = '교차로 없이 목적지까지 직진입니다.';
+      ol.appendChild(e); return;
+    }
+    var next = N.nextTurn(route, along);
+    route.turns.forEach(function (t) {
+      var li = document.createElement('li');
+      li.textContent = Math.round(t.dist) + 'm 지점 ' + t.dir + ' 교차로';
+      if (along > t.dist + 10) li.className = 'done';
+      else if (next && next.dist === t.dist) li.className = 'now';
+      ol.appendChild(li);
+    });
+    var end = document.createElement('li');
+    end.textContent = '목적지 도착 (' + Math.round(route.total) + 'm)';
+    ol.appendChild(end);
+  }
+
   function renderNow() {
     if (!route) return;
+    renderSteps();
     if (along >= route.total - END_TOLERANCE_M) {
       $('dist').textContent = '도착';
       $('dir').textContent = '목적지에 도착했어요';
@@ -338,9 +386,11 @@
 
   function startSim() {
     stopAll();
+    unlockSpeech();
     restartIfFinished();
     mode = 'sim';
     showCamHint();
+    announceStart();
     setStatus('시뮬레이션 중: 미리 정한 경로를 따라 이동합니다.');
     startedAt = Date.now();
     lastTs = null;
@@ -360,8 +410,10 @@
   function startLive() {
     if (!navigator.geolocation) { setStatus('이 기기에서는 위치 정보를 쓸 수 없습니다.'); return; }
     stopAll();
+    unlockSpeech();
     restartIfFinished();
     mode = 'live';
+    announceStart();
     tracker = new N.OffRouteTracker();
     startedAt = Date.now();
     setStatus('실제 위치를 기다리는 중입니다.');
@@ -395,7 +447,7 @@
     resetVoices();
     drawMap();
     tracker = new N.OffRouteTracker();
-    speak('경로를 다시 찾고 있어요');
+    speak('경로를 벗어났어요. 다시 찾고 있습니다.');
     setStatus('경로를 다시 계산했습니다 (' + reroutes + '회).');
     renderNow();
   }
