@@ -7,7 +7,7 @@
   var DEFAULT_KMH = 15;
   var END_TOLERANCE_M = 15;
 
-  var G = null, PLACES = [];
+  var G = null, PLACES = [], BOUNDARY = null;
   var state = { start: null, dest: null, destNode: -1 };
   var route = null, along = 0, lastAlong = 0, voices = [];
   var mode = 'idle';            // idle | sim | live
@@ -18,13 +18,36 @@
   // ---------- 데이터 ----------
   function setStatus(text) { $('status').textContent = text || ''; }
 
+  // 강동구 경계 안에 있는지 확인 (ray casting)
+  function inRing(ring, lat, lon) {
+    var inside = false;
+    for (var i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      // 경계 좌표는 [경도, 위도] 순서
+      var xi = ring[i][0], yi = ring[i][1], xj = ring[j][0], yj = ring[j][1];
+      if (((yi > lat) !== (yj > lat)) && (lon < (xj - xi) * (lat - yi) / (yj - yi) + xi)) inside = !inside;
+    }
+    return inside;
+  }
+  function inGangdong(lat, lon) {
+    if (!BOUNDARY) return false;
+    return BOUNDARY.rings.some(function (r) { return inRing(r, lat, lon); });
+  }
+
+  // 내 위치 등록 목록 (이 기기에 저장)
+  function myPlaces() {
+    try { return JSON.parse(localStorage.getItem('bikeNav.myPlaces') || '[]'); } catch (e) { return []; }
+  }
+  function allPlaces() { return PLACES.concat(myPlaces()); }
+
   Promise.all([
     fetch('data/graph.json').then(function (r) { return r.json(); }),
-    fetch('data/places.json').then(function (r) { return r.json(); })
+    fetch('data/places.json').then(function (r) { return r.json(); }),
+    fetch('data/gangdong_boundary.json').then(function (r) { return r.json(); })
   ]).then(function (res) {
     G = new N.Graph(res[0]);
-    PLACES = res[1];
-    $('load-status').textContent = '지도 준비 완료. 출발지와 도착지를 입력하세요.';
+    BOUNDARY = res[2];
+    PLACES = res[1].filter(function (p) { return inGangdong(p.lat, p.lon); });
+    $('load-status').textContent = '강동구 안의 출발지와 도착지를 입력하세요. 목록에서 고르거나 이름을 정확히 적어 주세요.';
     updateFindButton();
   }).catch(function () {
     $('load-status').textContent = '지도 데이터를 불러오지 못했습니다. 네트워크를 확인하고 새로고침하세요.';
@@ -44,7 +67,7 @@
       if (field === 'start') input.removeAttribute('aria-invalid');
       list.innerHTML = '';
       if (!q) { list.hidden = true; updateFindButton(); return; }
-      var hits = PLACES.filter(function (p) { return p.name.toLowerCase().indexOf(q) !== -1; })
+      var hits = allPlaces().filter(function (p) { return p.name.toLowerCase().indexOf(q) !== -1; })
         .sort(function (a, b) { return (b.cat === 'station') - (a.cat === 'station') || a.name.length - b.name.length; })
         .slice(0, 8);
       hits.forEach(function (p) {
@@ -74,7 +97,21 @@
   setupSuggest('dest-input', 'dest-suggest', 'dest-chosen', 'dest');
 
   function updateFindButton() {
-    $('find').disabled = !(G && state.start && state.dest);
+    $('find').disabled = !(G && $('start-input').value.trim() && $('dest-input').value.trim());
+  }
+  $('start-input').addEventListener('input', updateFindButton);
+  $('dest-input').addEventListener('input', updateFindButton);
+
+  // 목록에서 고르지 않고 이름만 적었을 때 장소를 찾아 줌
+  function resolvePlace(text) {
+    var q = text.trim().toLowerCase();
+    if (!q) return null;
+    var list = allPlaces();
+    var exact = list.find(function (p) { return p.name.toLowerCase() === q; });
+    if (exact) return exact;
+    var partial = list.filter(function (p) { return p.name.toLowerCase().indexOf(q) !== -1; });
+    partial.sort(function (a, b) { return (b.cat === 'station') - (a.cat === 'station') || a.name.length - b.name.length; });
+    return partial[0] || null;
   }
 
   // 현재 위치를 출발지로
@@ -82,10 +119,23 @@
     if (!navigator.geolocation) { $('setup-error').textContent = '이 기기에서는 위치 정보를 쓸 수 없습니다.'; return; }
     $('setup-error').textContent = '';
     navigator.geolocation.getCurrentPosition(function (pos) {
-      state.start = { name: '현재 위치', lat: pos.coords.latitude, lon: pos.coords.longitude, cat: 'here' };
-      $('start-input').value = '현재 위치';
-      $('start-chosen').textContent = '선택: 현재 위치';
+      var lat = pos.coords.latitude, lon = pos.coords.longitude;
+      if (!G) { $('setup-error').textContent = '지도 데이터를 아직 불러오는 중입니다.'; return; }
+      if (!inGangdong(lat, lon)) {
+        $('setup-error').textContent = '현재 위치가 강동구 밖입니다. 강동구 안에서만 안내할 수 있어요.';
+        return;
+      }
+      var now = new Date();
+      var label = '현재 위치 ' + String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
+      var mine = { name: label, lat: Math.round(lat * 1e6) / 1e6, lon: Math.round(lon * 1e6) / 1e6, cat: 'mine' };
+      var saved = myPlaces().filter(function (p) { return p.name !== label; });
+      saved.unshift(mine);
+      localStorage.setItem('bikeNav.myPlaces', JSON.stringify(saved.slice(0, 5)));
+      state.start = mine;
+      $('start-input').value = label;
+      $('start-chosen').textContent = '등록: ' + label + ' (강동구 안)';
       $('start-suggest').hidden = true;
+      $('setup-error').textContent = '';
       updateFindButton();
     }, function () {
       $('setup-error').textContent = '위치 권한을 허용해 주세요.';
@@ -96,6 +146,22 @@
   $('find').addEventListener('click', function () {
     var err = $('setup-error');
     err.textContent = '';
+    if (!state.start || state.start.name !== $('start-input').value.trim()) {
+      state.start = resolvePlace($('start-input').value);
+      if (state.start) $('start-chosen').textContent = '선택: ' + state.start.name;
+    }
+    if (!state.dest || state.dest.name !== $('dest-input').value.trim()) {
+      state.dest = resolvePlace($('dest-input').value);
+      if (state.dest) $('dest-chosen').textContent = '선택: ' + state.dest.name;
+    }
+    if (!state.start || !state.dest) {
+      err.textContent = '강동구 안의 장소 이름을 목록에서 골라 주세요. 예: 강동역, 천호(풍납토성)역';
+      return;
+    }
+    if (!inGangdong(state.start.lat, state.start.lon) || !inGangdong(state.dest.lat, state.dest.lon)) {
+      err.textContent = '출발지와 도착지는 모두 강동구 안이어야 합니다.';
+      return;
+    }
     var s = G.nearest(state.start.lat, state.start.lon, 300);
     var t = G.nearest(state.dest.lat, state.dest.lon, 300);
     if (s < 0 || t < 0) {
