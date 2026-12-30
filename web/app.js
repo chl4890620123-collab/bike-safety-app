@@ -14,6 +14,7 @@
   var muted = false, camOn = false, stream = null;
   var watchId = null, simRaf = null, lastTs = null, tracker = null;
   var startedAt = 0, reroutes = 0;
+  var heading = null, compassOn = false, lastFix = null;
 
   // ---------- 데이터 ----------
   function setStatus(text) { $('status').textContent = text || ''; }
@@ -136,18 +137,28 @@
         $('setup-error').textContent = '현재 위치가 강동구 밖입니다. 강동구 안에서만 안내할 수 있어요.';
         return;
       }
-      var now = new Date();
-      var label = '현재 위치 ' + String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
-      var mine = { name: label, lat: Math.round(lat * 1e6) / 1e6, lon: Math.round(lon * 1e6) / 1e6, cat: 'mine' };
-      var saved = myPlaces().filter(function (p) { return p.name !== label; });
-      saved.unshift(mine);
-      localStorage.setItem('bikeNav.myPlaces', JSON.stringify(saved.slice(0, 5)));
-      state.start = mine;
-      $('start-input').value = label;
-      $('start-chosen').textContent = '등록: ' + label + ' (강동구 안)';
-      $('start-suggest').hidden = true;
-      $('setup-error').textContent = '';
-      updateFindButton();
+      // 좌표 대신 주소로 보여 줌 (카카오 주소 변환, 실패하면 '현재 위치')
+      var finish = function (addr) {
+        var label = addr || '현재 위치';
+        var mine = { name: label, lat: Math.round(lat * 1e6) / 1e6, lon: Math.round(lon * 1e6) / 1e6, cat: 'mine' };
+        var saved = myPlaces().filter(function (p) { return p.name !== label; });
+        saved.unshift(mine);
+        localStorage.setItem('bikeNav.myPlaces', JSON.stringify(saved.slice(0, 5)));
+        state.start = mine;
+        $('start-input').value = label;
+        $('start-chosen').textContent = '현재 위치: ' + label;
+        $('start-suggest').hidden = true;
+        $('setup-error').textContent = '';
+        updateFindButton();
+      };
+      loadKakao().then(function (k) {
+        var geocoder = new k.maps.services.Geocoder();
+        geocoder.coord2Address(lon, lat, function (res, status) {
+          var ok = status === k.maps.services.Status.OK && res && res[0];
+          var addr = ok ? (res[0].road_address ? res[0].road_address.address_name : res[0].address.address_name) : '';
+          finish(addr);
+        });
+      }, function () { finish(''); });
     }, function (err) {
       $('setup-error').textContent = geoErrorText(err);
     }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
@@ -225,7 +236,7 @@
     KAKAO.ready = new Promise(function (resolve, reject) {
       if (!key) { reject(new Error('no-key')); return; }
       var sc = document.createElement('script');
-      sc.src = 'https://dapi.kakao.com/v2/maps/sdk.js?appkey=' + encodeURIComponent(key) + '&autoload=false';
+      sc.src = 'https://dapi.kakao.com/v2/maps/sdk.js?appkey=' + encodeURIComponent(key) + '&autoload=false&libraries=services';
       sc.onload = function () {
         if (!window.kakao || !window.kakao.maps) { reject(new Error('sdk')); return; }
         window.kakao.maps.load(function () { resolve(window.kakao); });
@@ -247,6 +258,8 @@
     if (KAKAO.polyline) KAKAO.polyline.setMap(null);
     KAKAO.markers.forEach(function (m) { m.setMap(null); });
     KAKAO.markers = [];
+    if (KAKAO.overlays) KAKAO.overlays.forEach(function (o) { o.setMap(null); });
+    KAKAO.overlays = [];
     KAKAO.polyline = new k.maps.Polyline({
       path: path, strokeWeight: 6, strokeColor: '#256ef4', strokeOpacity: 0.9, strokeStyle: 'solid'
     });
@@ -255,6 +268,13 @@
     KAKAO.markers.push(new k.maps.Marker({ position: path[path.length - 1], map: KAKAO.map, title: '도착' }));
     KAKAO.me = new k.maps.Marker({ position: path[0], map: KAKAO.map, title: '현재 위치' });
     KAKAO.markers.push(KAKAO.me);
+    route.turns.forEach(function (t) {
+      var pt = pointAt(t.dist);
+      var el = document.createElement('div');
+      el.className = 'turn-tag';
+      el.textContent = t.dir + ' ' + Math.round(t.dist) + 'm';
+      KAKAO.overlays.push(new k.maps.CustomOverlay({ position: new k.maps.LatLng(pt[0], pt[1]), content: el, yAnchor: 1.6, map: KAKAO.map }));
+    });
     var bounds = new k.maps.LatLngBounds();
     path.forEach(function (ll) { bounds.extend(ll); });
     KAKAO.map.setBounds(bounds);
@@ -314,7 +334,9 @@
     if (!route) return;
     if (KAKAO.me) {
       var kk = window.kakao;
-      KAKAO.me.setPosition(new kk.maps.LatLng(latlon[0], latlon[1]));
+      var ll = new kk.maps.LatLng(latlon[0], latlon[1]);
+      KAKAO.me.setPosition(ll);
+      if (mode === 'live' && KAKAO.map) KAKAO.map.panTo(ll);
       return;
     }
     if (!route.mapXY) return;
@@ -434,15 +456,14 @@
       $('dist').textContent = remain + 'm';
       $('dir').textContent = next.dir + ' 교차로';
       $('hint').textContent = showArrow ? '하단 화살표: ' + next.dir + ' (교차로 50m 안)' : '교차로 50m 전부터 화살표가 나옵니다';
-      if (showArrow) { drawArrow($('arrow'), next.dir); drawArrow($('cam-arrow'), next.dir); }
-      $('cam-dir').textContent = showArrow ? next.dir + ' · ' + remain + 'm' : '직진';
+      if (showArrow) drawArrow($('arrow'), next.dir);
+      updateCameraArrow(next, remain);
     } else {
       $('dist').textContent = Math.round(remainTotal / 10) * 10 + 'm';
       $('dir').textContent = '직진';
       $('hint').textContent = '교차로 없이 목적지까지 직진';
       $('arrow').innerHTML = '';
-      drawArrow($('cam-arrow'), '직진');
-      $('cam-dir').textContent = '직진';
+      updateCameraArrow(null, 0);
     }
     if (!showArrow) $('arrow').innerHTML = '';
   }
@@ -508,6 +529,7 @@
   function onFix(pos) {
     if (mode !== 'live' || !route) return;
     var lat = pos.coords.latitude, lon = pos.coords.longitude;
+    lastFix = [lat, lon];
     var ts = (pos.timestamp || Date.now()) / 1000;
     var p = N.project(route, lat, lon);
     if (tracker.update(p.off, ts)) {
@@ -544,6 +566,12 @@
     if ('speechSynthesis' in window) window.speechSynthesis.cancel();
   }
 
+  $('reroute').addEventListener('click', function () {
+    if (!route) return;
+    if (mode === 'live' && lastFix) { rerouteFrom(lastFix[0], lastFix[1]); return; }
+    if (state.start && state.start.lat) { rerouteFrom(state.start.lat, state.start.lon); return; }
+    setStatus('다시 찾을 현재 위치가 없습니다. 실제 위치 안내를 먼저 시작하세요.');
+  });
   $('sim').addEventListener('click', function () { if (route) startSim(); });
   $('live').addEventListener('click', function () { if (route) startLive(); });
   $('stop').addEventListener('click', function () { stopAll(); setStatus('안내를 멈췄습니다.'); });
@@ -573,6 +601,44 @@
         setStatus('카메라 권한을 허용해 주세요.');
       });
   });
+
+  // 방향 센서: iOS는 사용자 터치 안에서 권한을 요청해야 함
+  $('compass').addEventListener('click', function () {
+    var start = function () {
+      compassOn = true;
+      window.addEventListener('deviceorientation', function (e) {
+        if (typeof e.webkitCompassHeading === 'number') heading = e.webkitCompassHeading;
+        else if (typeof e.alpha === 'number') heading = (360 - e.alpha + 360) % 360;
+      }, true);
+      $('compass').textContent = '방향 센서 켜짐';
+      setStatus('방향 센서를 켰습니다. 카메라 화살표가 폰 방향에 맞춰 돌아갑니다.');
+    };
+    if (window.DeviceOrientationEvent && typeof DeviceOrientationEvent.requestPermission === 'function') {
+      DeviceOrientationEvent.requestPermission().then(function (r) {
+        if (r === 'granted') start(); else setStatus('방향 센서 권한이 거부되었습니다. 설정에서 허용하세요.');
+      }).catch(function () { setStatus('이 기기에서는 방향 센서를 쓸 수 없습니다.'); });
+    } else if (window.DeviceOrientationEvent) {
+      start();
+    } else {
+      setStatus('이 기기에서는 방향 센서를 쓸 수 없습니다.');
+    }
+  });
+
+  function updateCameraArrow(next, remain) {
+    var svg = $('cam-arrow');
+    drawArrow(svg, '직진');
+    var rel = 0;
+    if (route && heading !== null) {
+      var ahead = N.routeBearingAt(route, along, 15);
+      rel = (ahead - heading + 540) % 360 - 180;
+    }
+    svg.style.transform = 'rotate(' + Math.round(rel) + 'deg)';
+    var text;
+    if (!next) text = '목적지까지 직진';
+    else if (along >= next.arrowFrom) text = next.dir + ' 교차로 · ' + remain + 'm';
+    else text = '다음 교차로 ' + next.dir + ' · ' + remain + 'm';
+    $('cam-dir').textContent = text;
+  }
 
   function stopCamera() {
     if (stream) stream.getTracks().forEach(function (t) { t.stop(); });
