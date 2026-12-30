@@ -428,6 +428,11 @@
     var remainTotal = Math.max(0, route.total - along);
     var mins = Math.max(1, Math.round(remainTotal / expectedMps() / 60));
     $('meta').textContent = '도착까지 ' + Math.round(remainTotal / 10) * 10 + 'm · 약 ' + mins + '분';
+    var lm = route.laneM || {};
+    var laneText = [];
+    if (lm[1] > 0) laneText.push('자전거전용도로 ' + Math.round(lm[1] / 10) * 10 + 'm');
+    if (lm[2] > 0) laneText.push('겸용도로 ' + Math.round(lm[2] / 10) * 10 + 'm');
+    if (laneText.length) $('meta').textContent += ' · 경로 중 ' + laneText.join(', ');
     var showArrow = next && along >= next.arrowFrom;
     if (next) {
       var remain = Math.max(0, Math.round((next.dist - along) / 10) * 10);
