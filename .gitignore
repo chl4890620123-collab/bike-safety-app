@@ -10,4 +10,3 @@ ios/Pods/
 android/.gradle/
 android/local.properties
 *.lock.local
-web/config.js
