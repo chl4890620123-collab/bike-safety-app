@@ -40,6 +40,11 @@
   }
   function allPlaces() { return PLACES.concat(myPlaces()); }
 
+  // 검색용 이름: 괄호와 그 안의 내용, 공백을 빼고 소문자로 (예: 천호(풍납토성)역 → 천호역)
+  function searchKey(s) {
+    return String(s).replace(/\([^)]*\)/g, '').replace(/\s+/g, '').toLowerCase();
+  }
+
   Promise.all([
     fetch('data/graph.json').then(function (r) { return r.json(); }),
     fetch('data/places.json').then(function (r) { return r.json(); }),
@@ -78,7 +83,7 @@
       if (field === 'start') input.removeAttribute('aria-invalid');
       list.innerHTML = '';
       if (!q) { list.hidden = true; updateFindButton(); return; }
-      var hits = allPlaces().filter(function (p) { return p.name.toLowerCase().indexOf(q) !== -1; })
+      var hits = allPlaces().filter(function (p) { return searchKey(p.name).indexOf(searchKey(q)) !== -1 || p.name.toLowerCase().indexOf(q) !== -1; })
         .sort(function (a, b) { return (b.cat === 'station') - (a.cat === 'station') || a.name.length - b.name.length; })
         .slice(0, 8);
       hits.forEach(function (p) {
@@ -118,10 +123,11 @@
   function resolvePlace(text) {
     var q = text.trim().toLowerCase();
     if (!q) return null;
+    var k = searchKey(q);
     var list = allPlaces();
-    var exact = list.find(function (p) { return p.name.toLowerCase() === q; });
+    var exact = list.find(function (p) { return p.name.toLowerCase() === q || searchKey(p.name) === k; });
     if (exact) return exact;
-    var partial = list.filter(function (p) { return p.name.toLowerCase().indexOf(q) !== -1; });
+    var partial = list.filter(function (p) { return searchKey(p.name).indexOf(k) !== -1 || p.name.toLowerCase().indexOf(q) !== -1; });
     partial.sort(function (a, b) { return (b.cat === 'station') - (a.cat === 'station') || a.name.length - b.name.length; });
     return partial[0] || null;
   }
