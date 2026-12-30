@@ -41,15 +41,26 @@
 
   // ---------- 그래프 ----------
   // data: { nodes: [[lat, lon, degree], ...], edges: [[a, b, length_m], ...] }
+  // data: { nodes, edges: [[a, b, length_m, nameIdx]], names, bike_names: [[nameIdx, kind]] }
+  // kind: 1 = 자전거전용도로, 2 = 자전거보행자겸용도로 (공공데이터 기준, 도로 이름으로 맞춤)
   function Graph(data) {
     this.nodes = data.nodes;
+    var kindByName = {};
+    (data.bike_names || []).forEach(function (b) { kindByName[b[0]] = b[1]; });
     this.adj = [];
     for (var i = 0; i < this.nodes.length; i++) this.adj.push([]);
     for (var k = 0; k < data.edges.length; k++) {
       var e = data.edges[k];
-      this.adj[e[0]].push([e[1], e[2]]);
-      this.adj[e[1]].push([e[0], e[2]]);
+      var lane = kindByName[e[3]] || 0;
+      this.adj[e[0]].push([e[1], e[2], lane]);
+      this.adj[e[1]].push([e[0], e[2], lane]);
     }
+  }
+
+  function laneBetween(graph, a, b) {
+    var list = graph.adj[a];
+    for (var i = 0; i < list.length; i++) if (list[i][0] === b) return list[i][2];
+    return 0;
   }
 
   // 가장 가까운 교차점 찾기 (maxM 밖이면 -1)
@@ -122,6 +133,13 @@
     }
     var total = cum[cum.length - 1];
 
+    // 구간별 자전거도로 종류 거리 (1: 전용도로, 2: 겸용도로)
+    var laneM = { 1: 0, 2: 0 };
+    for (var m = 0; m < path.length - 1; m++) {
+      var lane = laneBetween(graph, path[m], path[m + 1]);
+      if (lane) laneM[lane] += cum[m + 1] - cum[m];
+    }
+
     var raw = [];
     for (var j = 1; j < path.length - 1; j++) {
       if (graph.nodes[path[j]][2] < 3) continue;
@@ -161,7 +179,7 @@
     ins.push({ at: total, kind: 'voice', text: '목적지에 도착했어요', turn: total, dir: '도착', arrowFrom: total });
     ins.sort(function (a, b) { return a.at - b.at; });
 
-    return { coords: coords, cum: cum, total: total, turns: turns, instructions: ins };
+    return { coords: coords, cum: cum, total: total, turns: turns, instructions: ins, laneM: laneM };
   }
 
   // 현재 위치를 경로 위에 투영: 진행 거리(along)와 경로 이탈 거리(off)
