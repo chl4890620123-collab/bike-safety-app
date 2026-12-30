@@ -372,7 +372,16 @@
   function resetVoices() {
     voices = route.instructions.filter(function (i) { return i.kind === 'voice'; })
       .map(function (i) { return { at: i.at, text: i.text, done: false }; });
+    // 목적지 50m 전 안내
+    if (route.total > 120) voices.push({ at: route.total - 50, text: '목적지까지 50미터 남았습니다', done: false });
+    voices.sort(function (a, b) { return a.at - b.at; });
   }
+
+  // 거리 표시: 기본 km, 교차로 접근(150m 이내)과 목적지 50m 이내만 m
+  function fmtKm(m) { return (Math.max(0, m) / 1000).toFixed(1) + ' km'; }
+  function fmtM(m) { return Math.max(0, Math.round(m / 10) * 10) + ' m'; }
+  function fmtTurn(m) { return m < 150 ? fmtM(m) : fmtKm(m); }
+  function fmtRemain(m) { return m <= 50 ? fmtM(m) : fmtKm(m); }
 
   function speak(text) {
     $('log').textContent = text;
@@ -449,22 +458,30 @@
     var next = N.nextTurn(route, along);
     var remainTotal = Math.max(0, route.total - along);
     var mins = Math.max(1, Math.round(remainTotal / expectedMps() / 60));
-    $('meta').textContent = '도착까지 ' + Math.round(remainTotal / 10) * 10 + 'm · 약 ' + mins + '분';
+    $('meta').textContent = '도착까지 ' + fmtRemain(remainTotal) + ' · 약 ' + mins + '분';
     var lm = route.laneM || {};
     var laneText = [];
-    if (lm[1] > 0) laneText.push('자전거전용도로 ' + Math.round(lm[1] / 10) * 10 + 'm');
-    if (lm[2] > 0) laneText.push('겸용도로 ' + Math.round(lm[2] / 10) * 10 + 'm');
+    if (lm[1] > 0) laneText.push('자전거전용도로 ' + fmtKm(lm[1]));
+    if (lm[2] > 0) laneText.push('겸용도로 ' + fmtKm(lm[2]));
     if (laneText.length) $('meta').textContent += ' · 경로 중 ' + laneText.join(', ');
     var showArrow = next && along >= next.arrowFrom;
+    if (remainTotal <= 50) {
+      $('dist').textContent = fmtM(remainTotal);
+      $('dir').textContent = '목적지 근처';
+      $('hint').textContent = '곧 도착합니다';
+      $('arrow').innerHTML = '';
+      updateCameraArrow(null, 0);
+      return;
+    }
     if (next) {
-      var remain = Math.max(0, Math.round((next.dist - along) / 10) * 10);
-      $('dist').textContent = remain + 'm';
+      var remain = Math.max(0, next.dist - along);
+      $('dist').textContent = fmtTurn(remain);
       $('dir').textContent = next.dir + ' 교차로';
       $('hint').textContent = showArrow ? '하단 화살표: ' + next.dir + ' (교차로 50m 안)' : '교차로 50m 전부터 화살표가 나옵니다';
       if (showArrow) drawArrow($('arrow'), next.dir);
       updateCameraArrow(next, remain);
     } else {
-      $('dist').textContent = Math.round(remainTotal / 10) * 10 + 'm';
+      $('dist').textContent = fmtRemain(remainTotal);
       $('dir').textContent = '직진';
       $('hint').textContent = '교차로 없이 목적지까지 직진';
       $('arrow').innerHTML = '';
@@ -598,12 +615,18 @@
     navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false })
       .then(function (s) {
         stream = s;
-        $('video').srcObject = s;
+        var v = $('video');
+        v.srcObject = s;
         $('camera-box').hidden = false;
         camOn = true;
         $('cam-toggle').textContent = '카메라 끄기';
-      }).catch(function () {
-        setStatus('카메라 권한을 허용해 주세요.');
+        var p = v.play();
+        if (p && p.catch) p.catch(function () { setStatus('카메라 화면을 재생하지 못했습니다. 화면을 한 번 터치하세요.'); });
+        renderNow();
+      }).catch(function (err) {
+        var msg = { NotAllowedError: '카메라 권한이 꺼져 있어요. 사파리 주소창 aA > 웹사이트 설정에서 카메라를 허용하세요.',
+          NotFoundError: '카메라를 찾지 못했어요.', NotReadableError: '다른 앱이 카메라를 쓰고 있어요.' };
+        setStatus((err && msg[err.name]) || '카메라를 켜지 못했습니다. (' + (err && err.name ? err.name : '알 수 없음') + ')');
       });
   });
 
@@ -630,6 +653,7 @@
   });
 
   function updateCameraArrow(next, remain) {
+    var remainText = fmtTurn(remain);
     var svg = $('cam-arrow');
     drawArrow(svg, '직진');
     var rel = 0;
@@ -640,8 +664,8 @@
     svg.style.transform = 'rotate(' + Math.round(rel) + 'deg)';
     var text;
     if (!next) text = '목적지까지 직진';
-    else if (along >= next.arrowFrom) text = next.dir + ' 교차로 · ' + remain + 'm';
-    else text = '다음 교차로 ' + next.dir + ' · ' + remain + 'm';
+    else if (along >= next.arrowFrom) text = next.dir + ' 교차로 · ' + remainText;
+    else text = '다음 교차로 ' + next.dir + ' · ' + remainText;
     $('cam-dir').textContent = text;
   }
 
