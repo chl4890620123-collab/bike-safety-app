@@ -114,6 +114,14 @@
   .mode-label { font-size: 15px; color: var(--muted); }
   select.speed { height: 48px; padding: 0 40px 0 16px; font-size: 17px; border: 1px solid var(--border-strong); border-radius: var(--radius-md); background: var(--canvas); color: var(--fg); }
 
+  .tabs { position: sticky; top: 57px; z-index: 4; display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; background: var(--canvas); padding: 6px 0; }
+  .tabs button { height: 44px; padding: 0 4px; font-size: 16px; background: var(--canvas); color: var(--body); border: 1px solid var(--border-strong); }
+  .tabs button[aria-selected="true"] { background: var(--primary); color: #fff; border-color: var(--primary); }
+  .tab { display: flex; flex-direction: column; gap: 16px; }
+  #kakao-map { height: calc(100vh - 210px); min-height: 360px; }
+  body.hide-arrow .arrow-only { display: none !important; }
+  body.hide-text .text-only { display: none !important; }
+
   @media (min-width: 768px) { main { padding: 24px; } .turn-dist { font-size: 72px; } }
 </style>
 </head>
@@ -161,60 +169,81 @@
 </main>
 
 <main id="view-guide" hidden>
-  <section class="turn-card" aria-live="polite">
-    <div class="turn-dist" id="dist">-</div>
-    <div class="turn-dir" id="dir">출발 준비</div>
-    <div class="turn-meta" id="meta"></div>
-  </section>
+  <nav class="tabs" aria-label="안내 화면 나누기">
+    <button type="button" data-show="go" aria-selected="true">안내</button>
+    <button type="button" data-show="map" aria-selected="false">지도</button>
+    <button type="button" data-show="cam" aria-selected="false">카메라</button>
+    <button type="button" data-show="steps" aria-selected="false">순서</button>
+  </nav>
 
-  <div class="arrow-bar" aria-hidden="true">
-    <svg id="arrow" viewBox="0 0 120 120"></svg>
-    <div class="hint" id="hint">교차로 50m 전부터 화살표가 나옵니다</div>
-  </div>
+  <section class="tab" data-tab="go">
+    <section class="turn-card text-only" aria-live="polite">
+      <div class="turn-dist" id="dist">-</div>
+      <div class="turn-dir" id="dir">출발 준비</div>
+      <div class="turn-meta" id="meta"></div>
+    </section>
 
-  <button id="cam-toggle" class="btn-primary btn-block" type="button">카메라 켜기</button>
-  <div class="camera" id="camera-box" hidden>
-    <video id="video" autoplay playsinline muted></video>
-    <div class="overlay">
-      <svg id="cam-arrow" viewBox="0 0 120 120" aria-hidden="true"></svg>
-      <span id="cam-dir">-</span>
+    <div class="arrow-bar arrow-only" aria-hidden="true">
+      <svg id="arrow" viewBox="0 0 120 120"></svg>
+      <div class="hint text-only" id="hint">교차로 50m 전부터 화살표가 나옵니다</div>
     </div>
-  </div>
 
-  <div class="log" id="log" role="status" aria-live="polite"></div>
+    <div class="btn-row">
+      <button id="arrow-toggle" class="btn-tertiary" type="button">화살표 끄기</button>
+      <button id="text-toggle" class="btn-tertiary" type="button">글자 끄기</button>
+    </div>
 
-  <section class="steps-box" aria-label="안내 순서">
-    <h2>안내 순서</h2>
-    <ol class="steps" id="steps"></ol>
+    <div class="log text-only" id="log" role="status" aria-live="polite"></div>
+
+    <div class="btn-row">
+      <button id="live" class="btn-primary" type="button">실제 위치로 안내</button>
+      <button id="sim" class="btn-secondary" type="button">시뮬레이션</button>
+    </div>
+    <div class="btn-row">
+      <button id="reroute" class="btn-secondary" type="button">경로 다시 찾기</button>
+      <button id="compass" class="btn-tertiary" type="button">방향 센서 켜기</button>
+    </div>
+    <div class="btn-row">
+      <button id="voice-test" class="btn-secondary" type="button">음성 테스트</button>
+      <button id="mute" class="btn-tertiary" type="button">음성 끄기</button>
+      <button id="stop" class="btn-tertiary" type="button">안내 중지</button>
+    </div>
+    <div class="field-row" style="align-items:center">
+      <label class="mode-label" for="speed">시뮬레이션 배속</label>
+      <select id="speed" class="speed">
+        <option value="1">1배속</option>
+        <option value="3" selected>3배속</option>
+        <option value="8">8배속</option>
+      </select>
+    </div>
   </section>
 
-  <div class="map">
-    <div id="kakao-map" role="img" aria-label="카카오 지도 경로" hidden></div>
-    <svg id="map" viewBox="0 0 300 300" role="img" aria-label="경로 지도"></svg>
-    <p class="map-note" id="map-note"></p>
-  </div>
+  <section class="tab" data-tab="map" hidden>
+    <div class="map">
+      <div id="kakao-map" role="img" aria-label="카카오 지도 경로" hidden></div>
+      <svg id="map" viewBox="0 0 300 300" role="img" aria-label="경로 지도"></svg>
+      <p class="map-note" id="map-note"></p>
+    </div>
+  </section>
 
-  <div class="btn-row">
-    <button id="live" class="btn-primary" type="button">실제 위치로 안내</button>
-    <button id="sim" class="btn-secondary" type="button">시뮬레이션</button>
-  </div>
-  <div class="btn-row">
-    <button id="reroute" class="btn-secondary" type="button">경로 다시 찾기</button>
-    <button id="compass" class="btn-tertiary" type="button">방향 센서 켜기</button>
-  </div>
-  <div class="btn-row">
-    <button id="voice-test" class="btn-secondary" type="button">음성 테스트</button>
-    <button id="mute" class="btn-tertiary" type="button">음성 끄기</button>
-    <button id="stop" class="btn-tertiary" type="button">안내 중지</button>
-  </div>
-  <div class="field-row" style="align-items:center">
-    <label class="mode-label" for="speed">시뮬레이션 배속</label>
-    <select id="speed" class="speed">
-      <option value="1">1배속</option>
-      <option value="3" selected>3배속</option>
-      <option value="8">8배속</option>
-    </select>
-  </div>
+  <section class="tab" data-tab="cam" hidden>
+    <button id="cam-toggle" class="btn-primary btn-block" type="button">카메라 켜기</button>
+    <div class="camera" id="camera-box" hidden>
+      <video id="video" autoplay playsinline muted></video>
+      <div class="overlay">
+        <svg id="cam-arrow" class="arrow-only" viewBox="0 0 120 120" aria-hidden="true"></svg>
+        <span id="cam-dir" class="text-only">-</span>
+      </div>
+    </div>
+  </section>
+
+  <section class="tab" data-tab="steps" hidden>
+    <section class="steps-box" aria-label="안내 순서">
+      <h2>안내 순서</h2>
+      <ol class="steps" id="steps"></ol>
+    </section>
+  </section>
+
   <p class="status" id="status"></p>
 </main>
 
@@ -262,8 +291,8 @@
   </div>
 </dialog>
 
-<script src="config.js?v=10" onerror="window.APP_CONFIG = window.APP_CONFIG || {};"></script>
-<script src="nav.js?v=10"></script>
-<script src="app.js?v=10"></script>
+<script src="config.js?v=11" onerror="window.APP_CONFIG = window.APP_CONFIG || {};"></script>
+<script src="nav.js?v=11"></script>
+<script src="app.js?v=11"></script>
 </body>
 </html>

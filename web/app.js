@@ -227,6 +227,7 @@
       initSetupMap();
     } else if (name === 'guide') {
       $('title').textContent = '교차로 안내';
+      showTab('go');
     } else {
       $('title').textContent = '화면 설정';
     }
@@ -296,7 +297,7 @@
 
   // ---------- 화면 설정 (저장됨) ----------
   var PREF_KEY = 'bikeNav.prefs';
-  var prefs = { arrow: 112, zoom: 1, voice: true };
+  var prefs = { arrow: 112, zoom: 1, voice: true, showArrow: true, showText: true };
   try { Object.assign(prefs, JSON.parse(localStorage.getItem(PREF_KEY) || '{}')); } catch (e) { /* 무시 */ }
 
   function applyPrefs() {
@@ -304,6 +305,10 @@
     ['.turn-card', '.arrow-bar', '.log', '.steps-box', '.camera .overlay'].forEach(function (sel) {
       document.querySelectorAll(sel).forEach(function (e) { e.style.zoom = prefs.zoom; });
     });
+    document.body.classList.toggle('hide-arrow', !prefs.showArrow);
+    document.body.classList.toggle('hide-text', !prefs.showText);
+    $('arrow-toggle').textContent = prefs.showArrow ? '화살표 끄기' : '화살표 켜기';
+    $('text-toggle').textContent = prefs.showText ? '글자 끄기' : '글자 켜기';
     muted = !prefs.voice;
     if (muted && 'speechSynthesis' in window) window.speechSynthesis.cancel();
     $('mute').textContent = muted ? '음성 켜기' : '음성 끄기';
@@ -311,6 +316,19 @@
     document.querySelectorAll('[data-zoom]').forEach(function (b) { b.setAttribute('aria-pressed', String(Number(b.dataset.zoom) === prefs.zoom)); });
     document.querySelectorAll('[data-voice]').forEach(function (b) { b.setAttribute('aria-pressed', String((b.dataset.voice === 'on') === prefs.voice)); });
   }
+  $('arrow-toggle').addEventListener('click', function () { prefs.showArrow = !prefs.showArrow; savePrefs(); applyPrefs(); });
+  $('text-toggle').addEventListener('click', function () { prefs.showText = !prefs.showText; savePrefs(); applyPrefs(); });
+
+  // 안내 화면을 탭으로 나눠 보기 (휴대폰 한 화면에 맞춤)
+  function showTab(name) {
+    document.querySelectorAll('#view-guide [data-tab]').forEach(function (s) { s.hidden = s.dataset.tab !== name; });
+    document.querySelectorAll('#view-guide [data-show]').forEach(function (b) { b.setAttribute('aria-selected', String(b.dataset.show === name)); });
+    if (name === 'map' && KAKAO.map) KAKAO.map.relayout();
+  }
+  document.querySelectorAll('#view-guide [data-show]').forEach(function (b) {
+    b.addEventListener('click', function () { showTab(b.dataset.show); });
+  });
+
   function savePrefs() { try { localStorage.setItem(PREF_KEY, JSON.stringify(prefs)); } catch (e) { /* 무시 */ } }
   document.querySelectorAll('[data-arrow]').forEach(function (b) {
     b.addEventListener('click', function () { prefs.arrow = Number(b.dataset.arrow); savePrefs(); applyPrefs(); });
