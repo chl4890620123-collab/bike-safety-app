@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="자전거 안내">
+<meta name="theme-color" content="#111111">
+<link rel="manifest" href="manifest.json">
+<title>자전거 교차로 안내 (프로토타입)</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #111; color: #f5f5f5;
+    font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; }
+  body { display: flex; flex-direction: column; min-height: 100vh; }
+  header { padding: 14px 16px 6px; font-size: 14px; color: #aaa; }
+  .turn-card { margin: 8px 16px; padding: 18px; border-radius: 16px; background: #1e1e1e; text-align: center; }
+  .turn-dist { font-size: 44px; font-weight: 700; }
+  .turn-dir { font-size: 22px; margin-top: 4px; color: #ffd166; }
+  .arrow-bar { margin-top: auto; padding: 16px; background: #1e1e1e; display: flex; flex-direction: column; align-items: center; }
+  .arrow-bar svg { width: 120px; height: 120px; transition: opacity .2s; }
+  .hint { font-size: 13px; color: #888; margin-top: 6px; }
+  .map { margin: 8px 16px; background: #181818; border-radius: 16px; padding: 8px; }
+  .map svg { width: 100%; height: auto; display: block; }
+  .controls { display: flex; gap: 8px; padding: 0 16px 12px; flex-wrap: wrap; }
+  button { flex: 1; min-width: 90px; padding: 14px; font-size: 16px; border: 0; border-radius: 12px;
+    background: #2d6cdf; color: #fff; }
+  button.secondary { background: #333; }
+  select { padding: 12px; border-radius: 12px; background: #333; color: #fff; border: 0; font-size: 16px; }
+  .log { font-size: 13px; color: #9ad; padding: 0 16px 16px; min-height: 40px; }
+</style>
+</head>
+<body>
+<header>교차로 방향 안내 · 강동구 샘플 경로 (444m) · 프로토타입</header>
+
+<div class="turn-card">
+  <div class="turn-dist" id="dist">-</div>
+  <div class="turn-dir" id="dir">출발 준비</div>
+</div>
+
+<div class="map">
+  <svg id="map" viewBox="0 0 300 300" aria-label="경로 지도"></svg>
+</div>
+
+<div class="controls">
+  <button id="play">시작</button>
+  <button id="reset" class="secondary">처음으로</button>
+  <select id="speed" aria-label="재생 배속">
+    <option value="1">1배속</option>
+    <option value="3" selected>3배속</option>
+    <option value="8">8배속</option>
+  </select>
+</div>
+
+<div class="arrow-bar">
+  <svg id="arrow" viewBox="0 0 120 120" opacity="0"></svg>
+  <div class="hint" id="hint">하단 화살표는 교차로 50m 전부터 보입니다</div>
+</div>
+
+<div class="log" id="log"></div>
+
+<script src="route.js"></script>
+<script>
+(function () {
+  var R = window.ROUTE;
+  var SPEED_KMH = 15; // 기본 평균 속도 (PRD 기준, 실측 전 가정값)
+  var $ = function (id) { return document.getElementById(id); };
+
+  function hav(a, b) {
+    var r = 6371000, p1 = a[0] * Math.PI / 180, p2 = b[0] * Math.PI / 180;
+    var dp = p2 - p1, dl = (b[1] - a[1]) * Math.PI / 180;
+    var h = Math.sin(dp / 2) * Math.sin(dp / 2) + Math.cos(p1) * Math.cos(p2) * Math.sin(dl / 2) * Math.sin(dl / 2);
+    return 2 * r * Math.asin(Math.sqrt(h));
+  }
+
+  // 누적 거리 계산 (좌표는 [위도, 경도])
+  var cum = [0];
+  for (var i = 1; i < R.coords.length; i++) cum.push(cum[i - 1] + hav(R.coords[i - 1], R.coords[i]));
+  var total = cum[cum.length - 1];
+
+  // 교차로(회전) 목록: 같은 turn_m은 한 번만
+  var turns = [];
+  R.instructions.forEach(function (ins) {
+    if (ins.direction === '도착') return;
+    if (!turns.some(function (t) { return t.dist === ins.turn_m; })) {
+      turns.push({ dist: ins.turn_m, dir: ins.direction, arrowFrom: ins.arrow_from_m });
+    }
+  });
+  turns.sort(function (a, b) { return a.dist - b.dist; });
+
+  // 음성 안내 목록 (목적지 포함)
+  var voices = R.instructions.filter(function (ins) { return ins.kind === 'voice'; })
+    .map(function (ins) { return { at: ins.at_m, text: ins.text, done: false }; });
+
+  // 지도: 위경도를 SVG 좌표로 변환
+  var lats = R.coords.map(function (c) { return c[0]; }), lons = R.coords.map(function (c) { return c[1]; });
+  var minLat = Math.min.apply(null, lats), maxLat = Math.max.apply(null, lats);
+  var minLon = Math.min.apply(null, lons), maxLon = Math.max.apply(null, lons);
+  var kx = Math.cos((minLat + maxLat) / 2 * Math.PI / 180);
+  var span = Math.max((maxLon - minLon) * kx, maxLat - minLat) || 1;
+  function toXY(c) {
+    return [20 + (c[1] - minLon) * kx / span * 260, 280 - (c[0] - minLat) / span * 260];
+  }
+  var svgNS = 'http://www.w3.org/2000/svg';
+  var map = $('map');
+  var pts = R.coords.map(toXY);
+  var line = document.createElementNS(svgNS, 'polyline');
+  line.setAttribute('points', pts.map(function (p) { return p.join(','); }).join(' '));
+  line.setAttribute('fill', 'none'); line.setAttribute('stroke', '#4a7bd8'); line.setAttribute('stroke-width', '6');
+  line.setAttribute('stroke-linejoin', 'round');
+  map.appendChild(line);
+  var dot = document.createElementNS(svgNS, 'circle');
+  dot.setAttribute('r', '8'); dot.setAttribute('fill', '#ffd166');
+  map.appendChild(dot);
+
+  // 배경에 현재 위치 찍기
+  function placeDot(progress) {
+    var k = 0;
+    while (k < cum.length - 1 && cum[k + 1] < progress) k++;
+    var seg = cum[k + 1] - cum[k] || 1;
+    var t = Math.min(1, Math.max(0, (progress - cum[k]) / seg));
+    var a = pts[k], b = pts[Math.min(k + 1, pts.length - 1)];
+    dot.setAttribute('cx', a[0] + (b[0] - a[0]) * t);
+    dot.setAttribute('cy', a[1] + (b[1] - a[1]) * t);
+  }
+
+  // 화살표 그리기 (좌회전/우회전/U턴/직진)
+  function drawArrow(dir) {
+    var svg = $('arrow');
+    var html = '';
+    if (dir === '좌회전') {
+      html = '<path d="M80 90 V50 H40" fill="none" stroke="#ffd166" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/><path d="M50 30 L30 50 L50 70" fill="none" stroke="#ffd166" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>';
+    } else if (dir === '우회전') {
+      html = '<path d="M40 90 V50 H80" fill="none" stroke="#ffd166" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/><path d="M70 30 L90 50 L70 70" fill="none" stroke="#ffd166" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>';
+    } else if (dir === 'U턴') {
+      html = '<path d="M40 90 V40 H80 V90" fill="none" stroke="#ffd166" stroke-width="14" stroke-linecap="round"/><path d="M60 110 L80 90 L40 90" fill="none" stroke="#ffd166" stroke-width="14" stroke-linecap="round" stroke-linejoin="round" transform="translate(0,-20)"/>';
+    } else {
+      html = '<path d="M60 100 V20" fill="none" stroke="#ffd166" stroke-width="14" stroke-linecap="round"/><path d="M40 40 L60 20 L80 40" fill="none" stroke="#ffd166" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>';
+    }
+    svg.innerHTML = html;
+  }
+
+  // 음성 (한국어)
+  var canSpeak = 'speechSynthesis' in window;
+  function say(text) {
+    $('log').textContent = text;
+    if (!canSpeak || !text) return;
+    var u = new SpeechSynthesisUtterance(text);
+    u.lang = 'ko-KR';
+    window.speechSynthesis.speak(u);
+  }
+
+  // 재생 상태
+  var progress = 0, running = false, lastTs = null;
+  var lastTurnIdx = -1;
+
+  function render() {
+    // 다음 교차로 찾기 (아직 지나지 않은 것)
+    var next = turns.find(function (t) { return progress <= t.dist + 10; });
+    if (progress >= total - 1) {
+      $('dist').textContent = '도착';
+      $('dir').textContent = '목적지에 도착했어요';
+      $('arrow').setAttribute('opacity', '0');
+      $('hint').textContent = '처음으로 누르면 다시 볼 수 있어요';
+      return;
+    }
+    if (next) {
+      var remain = Math.max(0, Math.round((next.dist - progress) / 10) * 10);
+      $('dist').textContent = remain + 'm';
+      $('dir').textContent = next.dir + ' 교차로';
+      var showArrow = progress >= next.arrowFrom;
+      $('arrow').setAttribute('opacity', showArrow ? '1' : '0');
+      if (showArrow) drawArrow(next.dir);
+      $('hint').textContent = showArrow ? '하단 화살표: ' + next.dir : '교차로 50m 전부터 화살표가 보입니다';
+    } else {
+      $('dist').textContent = '-';
+      $('dir').textContent = '직진';
+      $('arrow').setAttribute('opacity', '0');
+    }
+  }
+
+  function tick(ts) {
+    if (!running) return;
+    if (lastTs === null) lastTs = ts;
+    var dt = (ts - lastTs) / 1000; lastTs = ts;
+    var mult = parseFloat($('speed').value) || 1;
+    progress = Math.min(total, progress + dt * SPEED_KMH / 3.6 * mult);
+    voices.forEach(function (v) {
+      if (!v.done && progress >= v.at) { v.done = true; say(v.text); }
+    });
+    placeDot(progress);
+    render();
+    if (progress >= total) { running = false; $('play').textContent = '다시'; return; }
+    requestAnimationFrame(tick);
+  }
+
+  $('play').addEventListener('click', function () {
+    if (progress >= total) reset();
+    if (canSpeak) window.speechSynthesis.cancel(); // 사용자 터치 후 음성 활성화 (iOS)
+    running = !running;
+    $('play').textContent = running ? '일시정지' : '계속';
+    if (running) { lastTs = null; requestAnimationFrame(tick); }
+  });
+
+  function reset() {
+    progress = 0; running = false; lastTs = null;
+    voices.forEach(function (v) { v.done = false; });
+    $('play').textContent = '시작';
+    placeDot(0); render(); $('log').textContent = '';
+  }
+  $('reset').addEventListener('click', reset);
+
+  placeDot(0); render();
+
+  // 오프라인 사용을 위한 서비스 워커 (HTTPS에서만 동작)
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('sw.js').catch(function () {});
+  }
+})();
+</script>
+</body>
+</html>
