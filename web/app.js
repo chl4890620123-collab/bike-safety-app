@@ -238,6 +238,7 @@
         saved.unshift(mine);
         localStorage.setItem('bikeNav.myPlaces', JSON.stringify(saved.slice(0, 5)));
         state.start = mine;
+        showMyPos(mine.lat, mine.lon);
         $('start-input').value = label;
         $('start-chosen').textContent = '현재 위치: ' + label;
         $('start-suggest').hidden = true;
@@ -319,7 +320,6 @@
     setStatus('안내 방식을 고르세요. 실제 위치는 위치 권한이 필요합니다.');
     $('log').textContent = '';
   }
-  $('find').addEventListener('click', function () { findRoute(false); });
 
   var currentView = 'setup';
   function showView(name) {
@@ -379,6 +379,51 @@
     });
   }
 
+  // 내 위치를 지도에 표시 (길찾기를 누를 때마다 갱신)
+  function showMyPos(lat, lon) {
+    if (!SETUP.k || !SETUP.map) return;
+    var pos = new SETUP.k.maps.LatLng(lat, lon);
+    if (SETUP.me) SETUP.me.setPosition(pos);
+    else SETUP.me = new SETUP.k.maps.Marker({ position: pos, map: SETUP.map, title: '내 위치' });
+  }
+
+  // 길찾기: 내 위치를 새로 받아 지도에 찍고, 출발지가 '현재 위치'면 그 좌표로 다시 계산
+  $('find').addEventListener('click', function () {
+    var err = $('setup-error');
+    if (!navigator.geolocation) { findRoute(false); return; }
+    navigator.geolocation.getCurrentPosition(function (pos) {
+      var lat = pos.coords.latitude, lon = pos.coords.longitude;
+      if (inGangdong(lat, lon)) {
+        showMyPos(lat, lon);
+        if (state.start && state.start.cat === 'mine') {
+          state.start = { name: state.start.name, lat: lat, lon: lon, cat: 'mine' };
+        }
+      }
+      findRoute(false);
+    }, function () {
+      // 위치를 못 받으면 저장된 출발지로 계산 (오류 범위 안에서 가장 가까운 도로로 맞춤)
+      if (state.start && state.start.cat === 'mine') {
+        err.textContent = '현재 위치를 받지 못해 마지막으로 확인한 위치로 계산합니다.';
+      }
+      findRoute(false);
+    }, { enableHighAccuracy: true, timeout: 8000, maximumAge: 5000 });
+  });
+
+  // 출발지와 도착지 바꾸기
+  $('swap').addEventListener('click', function () {
+    var a = $('start-input'), b = $('dest-input');
+    var t = a.value; a.value = b.value; b.value = t;
+    var ts = state.start; state.start = state.dest; state.dest = ts;
+    $('start-chosen').textContent = state.start ? '선택: ' + state.start.name : '';
+    $('dest-chosen').textContent = state.dest ? '선택: ' + state.dest.name : '';
+    $('start-suggest').hidden = true; $('dest-suggest').hidden = true;
+    ['start', 'dest'].forEach(function (f) {
+      if (SETUP.markers[f]) { SETUP.markers[f].setMap(null); SETUP.markers[f] = null; }
+      if (state[f]) placeSetupMarker(f, state[f]);
+    });
+    $('setup-error').textContent = '';
+  });
+
   function initSetupMap() {
     var el = $('setup-map');
     if (!kakaoKey()) {
@@ -388,6 +433,7 @@
     }
     loadKakao().then(function (k) {
       el.hidden = false;
+      SETUP.k = k;
       if (!SETUP.map) {
         SETUP.map = new k.maps.Map(el, { center: new k.maps.LatLng(37.5301, 127.1238), level: 6 });
         k.maps.event.addListener(SETUP.map, 'click', function (e) {
@@ -512,7 +558,8 @@
     KAKAO.polyline.setMap(KAKAO.map);
     KAKAO.markers.push(new k.maps.Marker({ position: path[0], map: KAKAO.map, title: '출발' }));
     KAKAO.markers.push(new k.maps.Marker({ position: path[path.length - 1], map: KAKAO.map, title: '도착' }));
-    KAKAO.me = new k.maps.Marker({ position: path[0], map: KAKAO.map, title: '현재 위치' });
+    var meStart = state.start && state.start.cat === 'mine' ? new k.maps.LatLng(state.start.lat, state.start.lon) : path[0];
+    KAKAO.me = new k.maps.Marker({ position: meStart, map: KAKAO.map, title: '내 위치' });
     KAKAO.markers.push(KAKAO.me);
     route.turns.forEach(function (t) {
       var pt = pointAt(t.dist);
