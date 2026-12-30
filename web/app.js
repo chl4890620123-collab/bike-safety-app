@@ -200,7 +200,72 @@
   $('back').addEventListener('click', function () { showView('setup'); });
 
   // ---------- 지도와 화살표 ----------
+  // ---------- 카카오 지도 ----------
+  var KAKAO = { ready: null, map: null, me: null, polyline: null, markers: [] };
+
+  function kakaoKey() {
+    var cfg = window.APP_CONFIG || {};
+    var key = cfg.KAKAO_API || '';
+    return key && key.indexOf('YOUR_') !== 0 ? key : '';
+  }
+
+  function loadKakao() {
+    if (KAKAO.ready) return KAKAO.ready;
+    var key = kakaoKey();
+    KAKAO.ready = new Promise(function (resolve, reject) {
+      if (!key) { reject(new Error('no-key')); return; }
+      var sc = document.createElement('script');
+      sc.src = 'https://dapi.kakao.com/v2/maps/sdk.js?appkey=' + encodeURIComponent(key) + '&autoload=false';
+      sc.onload = function () {
+        if (!window.kakao || !window.kakao.maps) { reject(new Error('sdk')); return; }
+        window.kakao.maps.load(function () { resolve(window.kakao); });
+      };
+      sc.onerror = function () { reject(new Error('sdk-load')); };
+      document.head.appendChild(sc);
+    });
+    KAKAO.ready.catch(function () { KAKAO.ready = null; });
+    return KAKAO.ready;
+  }
+
+  function drawKakao(k) {
+    var el = $('kakao-map');
+    var c = route.coords;
+    var path = c.map(function (p) { return new k.maps.LatLng(p[0], p[1]); });
+    if (!KAKAO.map) {
+      KAKAO.map = new k.maps.Map(el, { center: path[Math.floor(path.length / 2)], level: 4 });
+    }
+    if (KAKAO.polyline) KAKAO.polyline.setMap(null);
+    KAKAO.markers.forEach(function (m) { m.setMap(null); });
+    KAKAO.markers = [];
+    KAKAO.polyline = new k.maps.Polyline({
+      path: path, strokeWeight: 6, strokeColor: '#256ef4', strokeOpacity: 0.9, strokeStyle: 'solid'
+    });
+    KAKAO.polyline.setMap(KAKAO.map);
+    KAKAO.markers.push(new k.maps.Marker({ position: path[0], map: KAKAO.map, title: '출발' }));
+    KAKAO.markers.push(new k.maps.Marker({ position: path[path.length - 1], map: KAKAO.map, title: '도착' }));
+    KAKAO.me = new k.maps.Marker({ position: path[0], map: KAKAO.map, title: '현재 위치' });
+    KAKAO.markers.push(KAKAO.me);
+    var bounds = new k.maps.LatLngBounds();
+    path.forEach(function (ll) { bounds.extend(ll); });
+    KAKAO.map.setBounds(bounds);
+    $('kakao-map').hidden = false;
+    $('map').hidden = true;
+    $('map-note').textContent = '지도: 카카오맵 · 경로: 강동구 자전거 도로 기준';
+  }
+
   function drawMap() {
+    if (!route) return;
+    loadKakao().then(function (k) {
+      drawKakao(k);
+    }, function () {
+      $('kakao-map').hidden = true;
+      $('map').hidden = false;
+      $('map-note').textContent = '카카오 지도를 쓸 수 없어 선 그림으로 표시합니다 (키 또는 도메인 확인).';
+      drawSvgMap();
+    });
+  }
+
+  function drawSvgMap() {
     var svg = $('map');
     svg.innerHTML = '';
     var c = route.coords;
@@ -236,7 +301,13 @@
   }
 
   function setDot(_along, latlon) {
-    if (!route || !route.mapXY) return;
+    if (!route) return;
+    if (KAKAO.me) {
+      var kk = window.kakao;
+      KAKAO.me.setPosition(new kk.maps.LatLng(latlon[0], latlon[1]));
+      return;
+    }
+    if (!route.mapXY) return;
     var p = route.mapXY(latlon);
     var d = $('me');
     if (d) { d.setAttribute('cx', p[0]); d.setAttribute('cy', p[1]); }
