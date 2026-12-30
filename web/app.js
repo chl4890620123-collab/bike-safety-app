@@ -73,11 +73,76 @@
   // 장소 이름에 이미 '역', '학교' 등이 들어 있어서 분류 글자는 붙이지 않습니다.
   var CAT = {};
 
+  // 카카오에서 주소·건물 이름을 찾아 강동구 안의 결과만 돌려줌
+  function kakaoSearch(q) {
+    return loadKakao().then(function (k) {
+      return new Promise(function (resolve) {
+        var out = [], done = 0;
+        var finish = function () { if (++done === 2) resolve(out); };
+        var add = function (name, sub, x, y, cat) {
+          var lat = parseFloat(y), lon = parseFloat(x);
+          if (!isFinite(lat) || !isFinite(lon) || !inGangdong(lat, lon)) return;
+          out.push({ name: name, sub: sub || '', lat: lat, lon: lon, cat: cat });
+        };
+        var S = k.maps.services;
+        new S.Geocoder().addressSearch(q, function (res, status) {
+          if (status === S.Status.OK) res.slice(0, 5).forEach(function (r) {
+            var road = r.road_address && r.road_address.address_name;
+            add(road || r.address.address_name, road ? r.address.address_name : '지번', r.x, r.y, 'addr');
+          });
+          finish();
+        });
+        new S.Places().keywordSearch(q, function (res, status) {
+          if (status === S.Status.OK) res.slice(0, 5).forEach(function (r) {
+            add(r.place_name, r.road_address_name || r.address_name, r.x, r.y, 'place');
+          });
+          finish();
+        }, { size: 5 });
+      });
+    });
+  }
+
+  // 지도에 출발·도착 표시를 옮기고 지도 중심을 맞춤
+  function placeSetupMarker(field, place) {
+    loadKakao().then(function (k) {
+      if (!SETUP.map) return;
+      var pos = new k.maps.LatLng(place.lat, place.lon);
+      if (SETUP.markers[field]) SETUP.markers[field].setMap(null);
+      SETUP.markers[field] = new k.maps.Marker({ position: pos, map: SETUP.map, title: field === 'start' ? '출발' : '도착' });
+      SETUP.map.setCenter(pos);
+    }, function () { /* 지도 없이도 입력은 동작 */ });
+  }
+
+  function addSuggestItem(list, p, sub, choose) {
+    var li = document.createElement('li');
+    var b = document.createElement('button');
+    b.type = 'button';
+    var name = document.createElement('span');
+    name.textContent = p.name;
+    var cat = document.createElement('span');
+    cat.className = 'cat';
+    cat.textContent = sub || '';
+    b.appendChild(name); b.appendChild(cat);
+    b.addEventListener('click', function () { choose(p); });
+    li.appendChild(b); list.appendChild(li);
+  }
+
   function setupSuggest(inputId, listId, chosenId, field) {
     var input = $(inputId), list = $(listId);
+    var seq = 0;   // 입력이 바뀌면 이전 검색 결과는 버림
+    var choose = function (p) {
+      state[field] = p;
+      input.value = p.name;
+      $(chosenId).textContent = '선택: ' + p.name;
+      list.hidden = true;
+      if (p.lat != null) placeSetupMarker(field, p);
+      updateFindButton();
+    };
     input.addEventListener('input', function () {
-      var q = input.value.trim().toLowerCase();
-      if (state[field] && state[field].name !== input.value.trim()) {
+      var raw = input.value.trim();
+      var q = raw.toLowerCase();
+      var mine = ++seq;
+      if (state[field] && state[field].name !== raw) {
         state[field] = null; $(chosenId).textContent = '';
       }
       if (field === 'start') input.removeAttribute('aria-invalid');
@@ -86,27 +151,24 @@
       var hits = allPlaces().filter(function (p) { return searchKey(p.name).indexOf(searchKey(q)) !== -1 || p.name.toLowerCase().indexOf(q) !== -1; })
         .sort(function (a, b) { return (b.cat === 'station') - (a.cat === 'station') || a.name.length - b.name.length; })
         .slice(0, 8);
-      hits.forEach(function (p) {
-        var li = document.createElement('li');
-        var b = document.createElement('button');
-        b.type = 'button';
-        var name = document.createElement('span');
-        name.textContent = p.name;
-        var cat = document.createElement('span');
-        cat.className = 'cat';
-        cat.textContent = CAT[p.cat] || '';
-        b.appendChild(name); b.appendChild(cat);
-        b.addEventListener('click', function () {
-          state[field] = p;
-          input.value = p.name;
-          $(chosenId).textContent = '선택: ' + p.name;
-          list.hidden = true;
-          updateFindButton();
-        });
-        li.appendChild(b); list.appendChild(li);
-      });
+      hits.forEach(function (p) { addSuggestItem(list, p, CAT[p.cat] || '', choose); });
       list.hidden = hits.length === 0;
       updateFindButton();
+      // 목록에 없는 주소나 건물은 카카오에서 찾아 아래에 덧붙임
+      if (raw.length < 2) return;
+      kakaoSearch(raw).then(function (found) {
+        if (mine !== seq) return;
+        found.forEach(function (p) { addSuggestItem(list, p, p.sub, choose); });
+        if (!list.children.length) {
+          var li = document.createElement('li');
+          li.className = 'cat';
+          li.textContent = '강동구 안에서 찾지 못했어요. 주소를 다시 적거나 지도를 누르세요.';
+          list.appendChild(li);
+        }
+        list.hidden = list.children.length === 0;
+      }, function () {
+        if (mine === seq) $('setup-error').textContent = '주소 검색을 쓸 수 없어요. 지도 키와 인터넷 연결을 확인하세요.';
+      });
     });
   }
   setupSuggest('start-input', 'start-suggest', 'start-chosen', 'start');
@@ -171,7 +233,8 @@
   });
 
   // ---------- 경로 찾기 ----------
-  $('find').addEventListener('click', function () {
+  // fromRemote: 카카오 주소 검색 뒤에 다시 불린 경우 (무한 반복 방지)
+  function findRoute(fromRemote) {
     var err = $('setup-error');
     err.textContent = '';
     if (!G) { err.textContent = '지도 데이터를 아직 불러오는 중입니다. 잠시 후 다시 누르세요.'; return; }
@@ -184,6 +247,23 @@
     if (!state.dest || state.dest.name !== $('dest-input').value.trim()) {
       state.dest = resolvePlace($('dest-input').value);
       if (state.dest) $('dest-chosen').textContent = '선택: ' + state.dest.name;
+    }
+    if (!fromRemote && (!state.start || !state.dest)) {
+      // 목록에 없는 주소는 카카오에서 찾아 본 뒤 다시 시도
+      err.textContent = '주소를 찾는 중입니다…';
+      var lookup = function (field) {
+        var id = field + '-input';
+        if (state[field]) return Promise.resolve();
+        return kakaoSearch($(id).value.trim()).then(function (found) {
+          if (!found.length) return;
+          state[field] = found[0];
+          $(id).value = found[0].name;
+          $(field + '-chosen').textContent = '선택: ' + found[0].name;
+          placeSetupMarker(field, found[0]);
+        }, function () {});
+      };
+      Promise.all([lookup('start'), lookup('dest')]).then(function () { findRoute(true); });
+      return;
     }
     if (!state.start || !state.dest) {
       err.textContent = '장소를 찾지 못했어요. 목록에서 고르거나 역·도로 이름을 적어 주세요. 예: 천호(풍납토성)역, 고덕로98길';
@@ -213,7 +293,8 @@
     renderNow();
     setStatus('안내 방식을 고르세요. 실제 위치는 위치 권한이 필요합니다.');
     $('log').textContent = '';
-  });
+  }
+  $('find').addEventListener('click', function () { findRoute(false); });
 
   var currentView = 'setup';
   function showView(name) {
