@@ -297,13 +297,16 @@
 
   // ---------- 화면 설정 (저장됨) ----------
   var PREF_KEY = 'bikeNav.prefs';
-  var prefs = { arrow: 112, zoom: 1, voice: true, showArrow: true, showText: true };
+  var prefs = { arrowPct: 100, textPct: 100, voice: true, showArrow: true, showText: true };
   try { Object.assign(prefs, JSON.parse(localStorage.getItem(PREF_KEY) || '{}')); } catch (e) { /* 무시 */ }
+  function clampPct(v, min, max) { return Math.min(max, Math.max(min, Math.round(v))); }
+  prefs.arrowPct = clampPct(prefs.arrowPct, 50, 200);
+  prefs.textPct = clampPct(prefs.textPct, 80, 200);
 
   function applyPrefs() {
-    document.documentElement.style.setProperty('--arrow-px', prefs.arrow + 'px');
+    document.documentElement.style.setProperty('--arrow-px', (112 * prefs.arrowPct / 100) + 'px');
     ['.turn-card', '.arrow-bar', '.log', '.steps-box', '.camera .overlay'].forEach(function (sel) {
-      document.querySelectorAll(sel).forEach(function (e) { e.style.zoom = prefs.zoom; });
+      document.querySelectorAll(sel).forEach(function (e) { e.style.zoom = prefs.textPct / 100; });
     });
     document.body.classList.toggle('hide-arrow', !prefs.showArrow);
     document.body.classList.toggle('hide-text', !prefs.showText);
@@ -312,8 +315,8 @@
     muted = !prefs.voice;
     if (muted && 'speechSynthesis' in window) window.speechSynthesis.cancel();
     $('mute').textContent = muted ? '음성 켜기' : '음성 끄기';
-    document.querySelectorAll('[data-arrow]').forEach(function (b) { b.setAttribute('aria-pressed', String(Number(b.dataset.arrow) === prefs.arrow)); });
-    document.querySelectorAll('[data-zoom]').forEach(function (b) { b.setAttribute('aria-pressed', String(Number(b.dataset.zoom) === prefs.zoom)); });
+    $('arrow-pct').textContent = prefs.arrowPct + '%';
+    $('text-pct').textContent = prefs.textPct + '%';
     document.querySelectorAll('[data-voice]').forEach(function (b) { b.setAttribute('aria-pressed', String((b.dataset.voice === 'on') === prefs.voice)); });
   }
   $('arrow-toggle').addEventListener('click', function () { prefs.showArrow = !prefs.showArrow; savePrefs(); applyPrefs(); });
@@ -330,11 +333,20 @@
   });
 
   function savePrefs() { try { localStorage.setItem(PREF_KEY, JSON.stringify(prefs)); } catch (e) { /* 무시 */ } }
-  document.querySelectorAll('[data-arrow]').forEach(function (b) {
-    b.addEventListener('click', function () { prefs.arrow = Number(b.dataset.arrow); savePrefs(); applyPrefs(); });
+  // 크기는 퍼센트로 +10%, -10% 조절 (화살표 50~200%, 글자 80~200%)
+  document.querySelectorAll('[data-step]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var d = Number(b.dataset.d);
+      if (b.dataset.step === 'arrow') prefs.arrowPct = clampPct(prefs.arrowPct + d, 50, 200);
+      else prefs.textPct = clampPct(prefs.textPct + d, 80, 200);
+      savePrefs(); applyPrefs();
+    });
   });
-  document.querySelectorAll('[data-zoom]').forEach(function (b) {
-    b.addEventListener('click', function () { prefs.zoom = Number(b.dataset.zoom); savePrefs(); applyPrefs(); });
+  document.querySelectorAll('[data-reset]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      if (b.dataset.reset === 'arrow') prefs.arrowPct = 100; else prefs.textPct = 100;
+      savePrefs(); applyPrefs();
+    });
   });
   document.querySelectorAll('[data-voice]').forEach(function (b) {
     b.addEventListener('click', function () { prefs.voice = b.dataset.voice === 'on'; savePrefs(); applyPrefs(); });
