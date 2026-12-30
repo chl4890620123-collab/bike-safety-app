@@ -449,11 +449,13 @@
 
   // ---------- 화면 설정 (저장됨) ----------
   var PREF_KEY = 'bikeNav.prefs';
-  var prefs = { arrowPct: 100, textPct: 100, voice: true, showArrow: true, showText: true };
+  var DEFAULT_PREFS = { arrowPct: 100, textPct: 100, voice: true, showArrow: true, showText: true, mapView: '3d' };
+  var prefs = Object.assign({}, DEFAULT_PREFS);
   try { Object.assign(prefs, JSON.parse(localStorage.getItem(PREF_KEY) || '{}')); } catch (e) { /* 무시 */ }
   function clampPct(v, min, max) { return Math.min(max, Math.max(min, Math.round(v))); }
   prefs.arrowPct = clampPct(prefs.arrowPct, 50, 200);
-  prefs.textPct = clampPct(prefs.textPct, 80, 200);
+  prefs.textPct = clampPct(prefs.textPct, 50, 200);
+  if (prefs.mapView !== 'first') prefs.mapView = '3d';
 
   function applyPrefs() {
     document.documentElement.style.setProperty('--arrow-px', (112 * prefs.arrowPct / 100) + 'px');
@@ -470,6 +472,8 @@
     $('arrow-pct').textContent = prefs.arrowPct + '%';
     $('text-pct').textContent = prefs.textPct + '%';
     document.querySelectorAll('[data-voice]').forEach(function (b) { b.setAttribute('aria-pressed', String((b.dataset.voice === 'on') === prefs.voice)); });
+    document.querySelectorAll('[data-pref]').forEach(function (b) { b.setAttribute('aria-pressed', String((b.dataset.value === 'on') === !!prefs[b.dataset.pref])); });
+    document.querySelectorAll('[data-mapview]').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.mapview === prefs.mapView)); });
   }
   $('arrow-toggle').addEventListener('click', function () { prefs.showArrow = !prefs.showArrow; savePrefs(); applyPrefs(); });
   $('text-toggle').addEventListener('click', function () { prefs.showText = !prefs.showText; savePrefs(); applyPrefs(); });
@@ -479,6 +483,7 @@
     document.querySelectorAll('#view-guide [data-tab]').forEach(function (s) { s.hidden = s.dataset.tab !== name; });
     document.querySelectorAll('#view-guide [data-show]').forEach(function (b) { b.setAttribute('aria-selected', String(b.dataset.show === name)); });
     // 지도 탭은 숨겨진 상태에서 그려져 크기가 0이므로, 보일 때 다시 맞춤
+    if (name === 'map' && prefs.mapView === 'first' && route) drawFirstPerson(currentAlong);
     if (name === 'map' && KAKAO.map) {
       KAKAO.map.relayout();
       if (KAKAO.bounds) KAKAO.map.setBounds(KAKAO.bounds, 40, 40, 40, 40);
@@ -494,7 +499,7 @@
     b.addEventListener('click', function () {
       var d = Number(b.dataset.d);
       if (b.dataset.step === 'arrow') prefs.arrowPct = clampPct(prefs.arrowPct + d, 50, 200);
-      else prefs.textPct = clampPct(prefs.textPct + d, 80, 200);
+      else prefs.textPct = clampPct(prefs.textPct + d, 50, 200);
       savePrefs(); applyPrefs();
     });
   });
@@ -506,6 +511,23 @@
   });
   document.querySelectorAll('[data-voice]').forEach(function (b) {
     b.addEventListener('click', function () { prefs.voice = b.dataset.voice === 'on'; savePrefs(); applyPrefs(); });
+  });
+  document.querySelectorAll('[data-pref]').forEach(function (b) {
+    b.addEventListener('click', function () { prefs[b.dataset.pref] = b.dataset.value === 'on'; savePrefs(); applyPrefs(); });
+  });
+  // 지도 시점: 3인칭(카카오 지도) / 1인칭(운전 화면)
+  document.querySelectorAll('[data-mapview]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      prefs.mapView = b.dataset.mapview; savePrefs(); applyPrefs();
+      if (route) drawMap();
+    });
+  });
+  // 초기화: 기본값으로 되돌리고, 설정을 열기 전 화면으로 돌아감
+  $('reset-btn').addEventListener('click', function () {
+    prefs = Object.assign({}, DEFAULT_PREFS);
+    savePrefs(); applyPrefs();
+    if (route) drawMap();
+    showView(currentView);
   });
 
   // ---------- 지도와 화살표 ----------
@@ -577,6 +599,15 @@
 
   function drawMap() {
     if (!route) return;
+    if (prefs.mapView === 'first') {
+      $('kakao-map').hidden = true;
+      $('map').hidden = true;
+      $('fp-view').hidden = false;
+      $('map-note').textContent = '1인칭: 진행 방향이 위로 향합니다. 파란 띠: 추천 자전거 도로';
+      drawFirstPerson(currentAlong);
+      return;
+    }
+    $('fp-view').hidden = true;
     loadKakao().then(function (k) {
       drawKakao(k);
     }, function () {
@@ -622,8 +653,11 @@
     setDot(0, route.coords[0]);
   }
 
-  function setDot(_along, latlon) {
+  var currentAlong = 0;
+  function setDot(along, latlon) {
     if (!route) return;
+    currentAlong = along;
+    if (prefs.mapView === 'first') { drawFirstPerson(along); return; }
     if (KAKAO.me) {
       var kk = window.kakao;
       var ll = new kk.maps.LatLng(latlon[0], latlon[1]);
@@ -647,6 +681,66 @@
     var seg = cum[i + 1] - cum[i] || 1;
     var t = (d - cum[i]) / seg;
     return [c[i][0] + (c[i + 1][0] - c[i][0]) * t, c[i][1] + (c[i + 1][1] - c[i][1]) * t];
+  }
+
+  // 1인칭 운전 화면: 진행 방향을 위로 두고, 앞쪽 경로를 원근감 있게 그림
+  function drawFirstPerson(along) {
+    var svg = $('fp-view');
+    if (!route || !svg) return;
+    var W = 360, H = 300, horizon = 120, f = 260, camH = 1.6, roadHalf = 2.5;
+    var here = pointAt(along);
+    var lat0 = here[0] * Math.PI / 180;
+    var mPerLat = 110574, mPerLon = 111320 * Math.cos(lat0);
+    var ahead = pointAt(Math.min(route.total, along + 10));
+    var dE = (ahead[1] - here[1]) * mPerLon, dN = (ahead[0] - here[0]) * mPerLat;
+    if (Math.abs(dE) + Math.abs(dN) < 0.01) { // 거의 멈춰 있으면 경로의 다음 구간 방향 사용
+      var ahead2 = pointAt(Math.min(route.total, along + 40));
+      dE = (ahead2[1] - here[1]) * mPerLon; dN = (ahead2[0] - here[0]) * mPerLat;
+    }
+    var th = Math.atan2(dE, dN); // 북쪽 0, 동쪽 90도
+    var sinT = Math.sin(th), cosT = Math.cos(th);
+
+    // 경로 위의 점을 화면 좌표로 바꾸기
+    function project(latlon, halfOffset) {
+      var e = (latlon[1] - here[1]) * mPerLon, n = (latlon[0] - here[0]) * mPerLat;
+      var fwd = e * sinT + n * cosT;            // 진행 방향 거리
+      var right = e * cosT - n * sinT + (halfOffset || 0); // 오른쪽 거리
+      if (fwd < 3) return null;
+      return [W / 2 + f * right / fwd, horizon + f * camH / fwd];
+    }
+    var left = [], rightPts = [];
+    for (var s = 0; s <= 260; s += 4) {
+      var at = Math.min(route.total, along + s);
+      var q = pointAt(at);
+      var pl = project(q, -roadHalf), pr = project(q, roadHalf);
+      if (pl && pr) { left.push(pl); rightPts.unshift(pr); }
+      if (at >= route.total) break;
+    }
+    var poly = left.concat(rightPts);
+    var svgNs = 'http://www.w3.org/2000/svg';
+    function el(tag, attrs, text) {
+      var n = document.createElementNS(svgNs, tag);
+      Object.keys(attrs).forEach(function (k) { n.setAttribute(k, attrs[k]); });
+      if (text != null) n.textContent = text;
+      return n;
+    }
+    svg.innerHTML = '';
+    svg.appendChild(el('rect', { x: 0, y: 0, width: W, height: horizon, fill: '#cfe6f7' }));
+    svg.appendChild(el('rect', { x: 0, y: horizon, width: W, height: H - horizon, fill: '#c3d3b0' }));
+    if (poly.length > 2) {
+      svg.appendChild(el('polygon', {
+        points: poly.map(function (p) { return p[0].toFixed(1) + ',' + p[1].toFixed(1); }).join(' '),
+        fill: '#3b7be0', opacity: '0.92'
+      }));
+    }
+    // 다음 교차로(직진 제외) 표시
+    var next = null;
+    route.turns.some(function (t) { if (!t.silent && t.dist >= along - 5) { next = t; return true; } return false; });
+    var label = next ? next.dir + ' · ' + Math.max(0, Math.round(next.dist - along)) + 'm' : '목적지까지 ' + Math.max(0, Math.round(route.total - along)) + 'm';
+    svg.appendChild(el('rect', { x: 0, y: 0, width: W, height: 40, fill: '#1e2124', opacity: '0.85' }));
+    svg.appendChild(el('text', { x: W / 2, y: 27, 'text-anchor': 'middle', fill: '#fff', 'font-size': '20', 'font-weight': '700' }, label));
+    // 내 위치 (화면 아래 가운데)
+    svg.appendChild(el('circle', { cx: W / 2, cy: H - 22, r: 9, fill: '#1e2124', stroke: '#fff', 'stroke-width': 3 }));
   }
 
   var ARROWS = {

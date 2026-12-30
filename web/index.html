@@ -92,6 +92,13 @@
   .arrow-bar svg { width: var(--arrow-px, 112px); height: var(--arrow-px, 112px); }
   .seg { display: flex; gap: 8px; flex-wrap: wrap; }
   .seg > * { flex: 1 1 90px; }
+  .set-h { font-size: 17px; font-weight: 700; margin: 20px 0 0; color: var(--body); }
+  .set-row { display: flex; flex-direction: column; gap: 6px; }
+  .seg3, .seg2 { display: grid; gap: 8px; }
+  .seg3 { grid-template-columns: repeat(3, 1fr); }
+  .seg2 { grid-template-columns: repeat(2, 1fr); }
+  .seg3 button, .seg2 button { height: 48px; padding: 0 4px; font-size: 15px; min-width: 0; }
+  #fp-view { width: 100%; height: calc(100vh - 210px); min-height: 360px; border-radius: 8px; display: block; }
   .seg [aria-pressed="true"] { background: var(--primary); color: #fff; border-color: var(--primary); }
   .route-card { border: 1px solid var(--border-strong); border-radius: 12px; padding: 8px 12px; background: var(--canvas); display: flex; flex-direction: column; gap: 6px; }
   .route-row { display: flex; align-items: center; gap: 8px; }
@@ -231,6 +238,7 @@
   <section class="tab" data-tab="map" hidden>
     <div class="map">
       <div id="kakao-map" role="img" aria-label="카카오 지도 경로" hidden></div>
+      <svg id="fp-view" viewBox="0 0 360 300" preserveAspectRatio="xMidYMid slice" role="img" aria-label="1인칭 운전 화면" hidden></svg>
       <svg id="map" viewBox="0 0 300 300" role="img" aria-label="경로 지도"></svg>
       <p class="map-note" id="map-note"></p>
     </div>
@@ -270,29 +278,55 @@
     <div class="turn-dir" style="margin:0">화면 설정</div>
     <div class="turn-meta">이 기기에만 저장됩니다.</div>
   </section>
-  <div>
+
+  <h2 class="set-h">인터페이스</h2>
+  <div class="set-row">
     <span class="label">화살표 크기 <output id="arrow-pct">100%</output></span>
-    <div class="seg">
-      <button type="button" class="btn-secondary" data-step="arrow" data-d="-10">작게 (-10%)</button>
-      <button type="button" class="btn-secondary" data-step="arrow" data-d="10">크게 (+10%)</button>
-      <button type="button" class="btn-tertiary" data-reset="arrow">100%로</button>
+    <div class="seg3">
+      <button type="button" class="btn-secondary" data-step="arrow" data-d="-10">작게 -10%</button>
+      <button type="button" class="btn-secondary" data-step="arrow" data-d="10">크게 +10%</button>
+      <button type="button" class="btn-tertiary" data-reset="arrow">100%</button>
     </div>
   </div>
-  <div>
-    <span class="label">안내 글자 크기 <output id="text-pct">100%</output></span>
-    <div class="seg">
-      <button type="button" class="btn-secondary" data-step="text" data-d="-10">작게 (-10%)</button>
-      <button type="button" class="btn-secondary" data-step="text" data-d="10">크게 (+10%)</button>
-      <button type="button" class="btn-tertiary" data-reset="text">100%로</button>
+  <div class="set-row">
+    <span class="label">글자 크기 <output id="text-pct">100%</output></span>
+    <div class="seg3">
+      <button type="button" class="btn-secondary" data-step="text" data-d="-10">작게 -10%</button>
+      <button type="button" class="btn-secondary" data-step="text" data-d="10">크게 +10%</button>
+      <button type="button" class="btn-tertiary" data-reset="text">100%</button>
     </div>
   </div>
-  <div>
+  <div class="set-row">
+    <span class="label">화살표 표시</span>
+    <div class="seg2" role="group" aria-label="화살표 표시">
+      <button type="button" class="btn-tertiary" data-pref="showArrow" data-value="on" aria-pressed="false">보이기</button>
+      <button type="button" class="btn-tertiary" data-pref="showArrow" data-value="off" aria-pressed="false">숨기기</button>
+    </div>
+  </div>
+  <div class="set-row">
+    <span class="label">글자 표시</span>
+    <div class="seg2" role="group" aria-label="글자 표시">
+      <button type="button" class="btn-tertiary" data-pref="showText" data-value="on" aria-pressed="false">보이기</button>
+      <button type="button" class="btn-tertiary" data-pref="showText" data-value="off" aria-pressed="false">숨기기</button>
+    </div>
+  </div>
+  <div class="set-row">
     <span class="label">음성 안내</span>
-    <div class="seg" role="group" aria-label="음성 안내">
+    <div class="seg2" role="group" aria-label="음성 안내">
       <button type="button" class="btn-tertiary" data-voice="on" aria-pressed="false">켜기</button>
       <button type="button" class="btn-tertiary" data-voice="off" aria-pressed="false">끄기</button>
     </div>
   </div>
+
+  <h2 class="set-h">지도 시점</h2>
+  <div class="set-row">
+    <div class="seg2" role="group" aria-label="지도 시점">
+      <button type="button" class="btn-tertiary" data-mapview="3d" aria-pressed="false">3인칭 (지도)</button>
+      <button type="button" class="btn-tertiary" data-mapview="first" aria-pressed="false">1인칭 (운전 화면)</button>
+    </div>
+  </div>
+
+  <button id="reset-btn" class="btn-secondary btn-block" type="button">초기화 (기본값으로 되돌리기)</button>
   <button id="settings-close" class="btn-primary btn-block" type="button">닫기</button>
 </main>
 
@@ -309,8 +343,8 @@
   </div>
 </dialog>
 
-<script src="config.js?v=18" onerror="window.APP_CONFIG = window.APP_CONFIG || {};"></script>
-<script src="nav.js?v=18"></script>
-<script src="app.js?v=18"></script>
+<script src="config.js?v=19" onerror="window.APP_CONFIG = window.APP_CONFIG || {};"></script>
+<script src="nav.js?v=19"></script>
+<script src="app.js?v=19"></script>
 </body>
 </html>
