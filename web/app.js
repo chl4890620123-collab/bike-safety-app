@@ -736,12 +736,42 @@
         fill: '#3b7be0', opacity: '0.92'
       }));
     }
+    // 도로 중앙선 (점선)
+    var center = [];
+    for (var c = 0; c <= 260; c += 4) {
+      var pc = project(pointAt(Math.min(route.total, along + c)), 0);
+      if (pc) center.push(pc);
+    }
+    if (center.length > 1) {
+      svg.appendChild(el('polyline', {
+        points: center.map(function (p) { return p[0].toFixed(1) + ',' + p[1].toFixed(1); }).join(' '),
+        fill: 'none', stroke: '#ffffff', 'stroke-width': '2', 'stroke-dasharray': '8 8', opacity: '0.8'
+      }));
+    }
     // 다음 교차로(직진 제외) 표시
     var next = null;
     route.turns.some(function (t) { if (!t.silent && t.dist >= along - 5) { next = t; return true; } return false; });
-    var label = next ? next.dir + ' · ' + Math.max(0, Math.round(next.dist - along)) + 'm' : '목적지까지 ' + Math.max(0, Math.round(route.total - along)) + 'm';
-    svg.appendChild(el('rect', { x: 0, y: 0, width: W, height: 40, fill: '#1e2124', opacity: '0.85' }));
-    svg.appendChild(el('text', { x: W / 2, y: 27, 'text-anchor': 'middle', fill: '#fff', 'font-size': '20', 'font-weight': '700' }, label));
+    // 1인칭 문구: "200m 앞, 오른쪽으로" / 가까우면 "지금 오른쪽으로"
+    var SIDE = { '좌회전': '왼쪽으로', '우회전': '오른쪽으로', 'U턴': '유턴', '직진': '직진' };
+    var title, sub;
+    if (next) {
+      var dNext = Math.max(0, Math.round(next.dist - along));
+      var side = SIDE[next.dir] || next.dir;
+      title = dNext <= 30 ? '지금 ' + side : dNext + 'm 앞, ' + side;
+      sub = '도착까지 ' + fmtRemain(Math.max(0, route.total - along));
+    } else {
+      title = '목적지가 가까워요';
+      sub = '도착까지 ' + fmtRemain(Math.max(0, route.total - along));
+    }
+    svg.appendChild(el('rect', { x: 0, y: 0, width: W, height: 56, fill: '#1e2124', opacity: '0.9' }));
+    if (next && ARROWS[next.dir]) {
+      svg.appendChild(el('path', {
+        d: ARROWS[next.dir], transform: 'translate(12,6) scale(0.4)', fill: 'none',
+        stroke: '#fff', 'stroke-width': 12, 'stroke-linecap': 'round', 'stroke-linejoin': 'round'
+      }));
+    }
+    svg.appendChild(el('text', { x: next ? 66 : W / 2, y: 30, 'text-anchor': next ? 'start' : 'middle', fill: '#fff', 'font-size': '21', 'font-weight': '700' }, title));
+    svg.appendChild(el('text', { x: next ? 66 : W / 2, y: 49, 'text-anchor': next ? 'start' : 'middle', fill: '#c9d6e8', 'font-size': '13' }, sub));
     // 내 위치 (화면 아래 가운데)
     svg.appendChild(el('circle', { cx: W / 2, cy: H - 22, r: 9, fill: '#1e2124', stroke: '#fff', 'stroke-width': 3 }));
   }
