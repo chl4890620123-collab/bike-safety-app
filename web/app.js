@@ -1003,18 +1003,56 @@
     REC.raf = null;
     var type = (REC.recorder && REC.recorder.mimeType) || 'video/webm';
     var blob = new Blob(REC.chunks, { type: type });
-    if (REC.url) URL.revokeObjectURL(REC.url);
-    REC.url = URL.createObjectURL(blob);
     var ext = type.indexOf('mp4') >= 0 ? 'mp4' : 'webm';
     var stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
-    var a = $('rec-link');
-    a.href = REC.url;
-    a.download = 'bike-nav-' + stamp + '.' + ext;
-    a.textContent = '영상 저장 (' + ext + ', ' + (Math.round(blob.size / 1048576 * 10) / 10) + 'MB)';
+    // 저장할 때까지 임시로 들고 있다가, 저장하거나 취소하면 버림
+    REC.blob = blob;
+    REC.name = 'bike-nav-' + stamp + '.' + ext;
+    $('rec-save').textContent = '저장 (' + (Math.round(blob.size / 1048576 * 10) / 10) + 'MB)';
     $('rec-result').hidden = false;
     iconBtn('rec-toggle', 'rec', '녹화 시작', false);
-    setStatus('녹화를 마쳤습니다. 영상 저장을 누르면 기기에 내려받습니다.');
+    setStatus('녹화를 마쳤습니다. 이 기기에 저장하거나 취소할 수 있어요.');
   }
+
+  function closeRec() {
+    REC.blob = null;
+    $('rec-result').hidden = true;
+  }
+
+  // 기기에 저장: 공유 창이 되면 사진·파일 앱에 저장, 안 되면 내려받기
+  function saveRec() {
+    if (!REC.blob) return;
+    var file = null;
+    try { file = new File([REC.blob], REC.name, { type: REC.blob.type }); } catch (e) { file = null; }
+    if (file && navigator.canShare && navigator.share && navigator.canShare({ files: [file] })) {
+      navigator.share({ files: [file], title: '길안내 영상' }).then(function () {
+        closeRec(); setStatus('영상을 저장했습니다.');
+      }).catch(function (e) {
+        if (e && e.name === 'AbortError') { setStatus('저장을 취소했습니다. 영상은 그대로 남아 있어요.'); return; }
+        downloadRec();
+      });
+      return;
+    }
+    downloadRec();
+  }
+
+  function downloadRec() {
+    var url = URL.createObjectURL(REC.blob);
+    var a = document.createElement('a');
+    a.href = url; a.download = REC.name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
+    closeRec();
+    setStatus('영상을 내려받았습니다. 다운로드 폴더 또는 파일 앱에서 확인하세요.');
+  }
+
+  function discardRec() {
+    closeRec();
+    setStatus('녹화를 취소했습니다. 영상은 저장하지 않았습니다.');
+  }
+
+  $('rec-save').addEventListener('click', saveRec);
+  $('rec-discard').addEventListener('click', discardRec);
 
   $('rec-toggle').addEventListener('click', function () {
     if (REC.recorder && REC.recorder.state !== 'inactive') stopRec(); else startRec();
