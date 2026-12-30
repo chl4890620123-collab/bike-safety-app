@@ -3,4 +3,5 @@
 // 로컬에서 테스트할 때만 web/config.js 를 직접 만들어 같은 형식으로 넣으세요.
 window.APP_CONFIG = {
   KAKAO_API: 'KAKAO_API'
+  KAKAO_API: 'd00b3d2dd5c152adf290d6921a5b9f3b'
 };
