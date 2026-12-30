@@ -323,11 +323,14 @@
 
   var currentView = 'setup';
   function showView(name) {
-    ['setup', 'guide', 'settings'].forEach(function (v) { $('view-' + v).hidden = v !== name; });
+    ['login', 'setup', 'guide', 'settings'].forEach(function (v) { $('view-' + v).hidden = v !== name; });
     if (name !== 'settings') currentView = name;
-    $('settings-btn').hidden = name === 'settings';
+    $('settings-btn').hidden = name === 'settings' || name === 'login';
     $('back').hidden = name !== 'guide';
-    if (name === 'setup') {
+    if (name === 'login') {
+      $('title').textContent = '로그인';
+      initKakaoLogin();
+    } else if (name === 'setup') {
       stopAll();
       $('title').textContent = '목적지 설정';
       initSetupMap();
@@ -339,6 +342,47 @@
     }
   }
   $('back').addEventListener('click', function () { showView('setup'); });
+
+  // ---------- 카카오 로그인 (JavaScript 키만 사용, 시크릿·REST 키는 웹에 넣지 않음) ----------
+  var USER_KEY = 'bikeNav.user';
+  function loggedInUser() {
+    try { return JSON.parse(localStorage.getItem(USER_KEY) || 'null'); } catch (e) { return null; }
+  }
+  function loginNote(msg) { $('login-note').textContent = msg; }
+  function initKakaoLogin() {
+    var user = loggedInUser();
+    $('login-next').hidden = !user;
+    $('kakao-login').hidden = !!user;
+    if (user) { loginNote(user.nickname + '님, 로그인되어 있어요.'); return; }
+    loginNote('');
+    if (!window.Kakao) { loginNote('카카오 로그인을 불러오지 못했어요. 네트워크를 확인해 주세요.'); return; }
+    var key = kakaoKey();
+    if (!key) { loginNote('카카오 키가 설정되지 않았어요 (web/config.js).'); return; }
+    if (!Kakao.isInitialized()) Kakao.init(key);
+  }
+  $('kakao-login').addEventListener('click', function () {
+    if (!window.Kakao || !Kakao.isInitialized()) { initKakaoLogin(); return; }
+    Kakao.Auth.login({
+      success: function () {
+        Kakao.API.request({
+          url: '/v2/user/me',
+          success: function (res) {
+            var nick = (res.kakao_account && res.kakao_account.profile && res.kakao_account.profile.nickname) || '카카오 사용자';
+            try { localStorage.setItem(USER_KEY, JSON.stringify({ nickname: nick })); } catch (e) { /* 무시 */ }
+            showView('setup');
+          },
+          fail: function () { loginNote('내 정보를 가져오지 못했어요. 다시 시도해 주세요.'); }
+        });
+      },
+      fail: function () { loginNote('로그인이 취소되었거나 실패했어요.'); }
+    });
+  });
+  $('login-next').addEventListener('click', function () { showView('setup'); });
+  $('logout-btn').addEventListener('click', function () {
+    try { localStorage.removeItem(USER_KEY); } catch (e) { /* 무시 */ }
+    if (window.Kakao && Kakao.Auth && Kakao.Auth.getAccessToken && Kakao.Auth.getAccessToken()) Kakao.Auth.logout(function () {});
+    showView('login');
+  });
   $('settings-btn').addEventListener('click', function () { showView('settings'); });
   $('settings-close').addEventListener('click', function () { showView(currentView); });
 
@@ -1278,7 +1322,7 @@
 
   // 기본 화면 상태
   applyPrefs();
-  showView('setup');
+  showView(loggedInUser() ? 'setup' : 'login');
   updateFindButton();
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () {});
 })();
