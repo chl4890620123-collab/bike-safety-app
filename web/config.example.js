@@ -2,5 +2,5 @@
 // .github/workflows/pages.yml 이 배포할 때 web/config.js 를 자동으로 만듭니다.
 // 로컬에서 테스트할 때만 web/config.js 를 직접 만들어 같은 형식으로 넣으세요.
 window.APP_CONFIG = {
-  KAKAO_API: 'YOUR_JAVASCRIPT_KEY_HERE'
+  KAKAO_API: 'KAKAO_API'
 };
