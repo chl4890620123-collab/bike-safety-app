@@ -786,6 +786,7 @@
     announceStart();
     tracker = new N.OffRouteTracker();
     startedAt = Date.now();
+    enableCompass();
     setStatus('실제 위치를 기다리는 중입니다.');
     watchId = navigator.geolocation.watchPosition(onFix, function (err) {
       setStatus(geoErrorText(err));
@@ -809,7 +810,7 @@
   }
 
   function rerouteFrom(lat, lon) {
-    var s = G.nearest(lat, lon, 300);
+    var s = G.nearest(lat, lon, 800);
     if (s < 0) { setStatus('경로를 벗어났지만 안내 구역 밖입니다.'); return; }
     var path = G.shortestPath(s, state.destNode);
     if (!path) { setStatus('다시 경로를 찾지 못했습니다.'); return; }
@@ -890,7 +891,9 @@
   });
 
   // 방향 센서: iOS는 사용자 터치 안에서 권한을 요청해야 함
-  $('compass').addEventListener('click', function () {
+  // 방향 센서: 버튼을 누른 순간(사용자 동작 안)에 권한을 요청해야 함
+  function enableCompass() {
+    if (compassOn) return;
     var start = function () {
       compassOn = true;
       window.addEventListener('deviceorientation', function (e) {
@@ -909,7 +912,8 @@
     } else {
       setStatus('이 기기에서는 방향 센서를 쓸 수 없습니다.');
     }
-  });
+  }
+  $('compass').addEventListener('click', enableCompass);
 
   function updateCameraArrow(next, remain) {
     var remainText = fmtTurn(remain);
