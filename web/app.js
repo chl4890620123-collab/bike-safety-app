@@ -53,6 +53,16 @@
     $('load-status').textContent = '지도 데이터를 불러오지 못했습니다. 네트워크를 확인하고 새로고침하세요.';
   });
 
+  // 위치 오류를 사람이 알 수 있는 말로 바꿈
+  function geoErrorText(err) {
+    if (!window.isSecureContext) return '위치는 https 주소에서만 쓸 수 있어요. 주소가 https로 시작하는지 확인하세요.';
+    var code = err && err.code;
+    if (code === 1) return '위치 권한이 꺼져 있어요. 아이폰은 설정 > 개인정보 보호 및 보안 > 위치 서비스에서 Safari를 "앱 사용 중 허용"으로 바꾸세요. 사파리 주소창의 aA > 웹사이트 설정에서도 위치를 허용할 수 있어요.';
+    if (code === 2) return '현재 위치를 찾지 못했어요. GPS가 켜져 있고 하늘이 보이는 곳인지 확인하세요.';
+    if (code === 3) return '위치 확인 시간이 초과됐어요. 잠시 뒤 다시 눌러 보세요.';
+    return '위치를 가져오지 못했어요. (' + (err && err.message ? err.message : '알 수 없는 오류') + ')';
+  }
+
   // ---------- 장소 검색 ----------
   // 장소 이름에 이미 '역', '학교' 등이 들어 있어서 분류 글자는 붙이지 않습니다.
   var CAT = {};
@@ -138,8 +148,8 @@
       $('start-suggest').hidden = true;
       $('setup-error').textContent = '';
       updateFindButton();
-    }, function () {
-      $('setup-error').textContent = '위치 권한을 허용해 주세요.';
+    }, function (err) {
+      $('setup-error').textContent = geoErrorText(err);
     }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
   });
 
@@ -480,6 +490,7 @@
   // ---------- 실제 위치 ----------
   function startLive() {
     if (!navigator.geolocation) { setStatus('이 기기에서는 위치 정보를 쓸 수 없습니다.'); return; }
+    if (!window.isSecureContext) { setStatus(geoErrorText({})); return; }
     stopAll();
     unlockSpeech();
     restartIfFinished();
@@ -488,8 +499,9 @@
     tracker = new N.OffRouteTracker();
     startedAt = Date.now();
     setStatus('실제 위치를 기다리는 중입니다.');
-    watchId = navigator.geolocation.watchPosition(onFix, function () {
-      setStatus('위치 권한이 없거나 신호가 없습니다. 설정에서 위치 권한을 허용하세요.');
+    watchId = navigator.geolocation.watchPosition(onFix, function (err) {
+      setStatus(geoErrorText(err));
+      if (err && err.code === 1) stopAll();
     }, { enableHighAccuracy: true, maximumAge: 1000, timeout: 20000 });
   }
 
