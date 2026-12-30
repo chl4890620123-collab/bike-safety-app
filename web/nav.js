@@ -168,6 +168,12 @@
     var ins = [];
     var near = real.filter(function (t) { return t.dist < FIRST_M; });
     var spokenNear = near.length ? near[0].dist : null;
+    // 직진 교차로를 먼저 지난 뒤에 '곧 회전'을 말하도록 시각 조정 (화면의 다음 교차로와 맞춤)
+    function afterStraight(t, at) {
+      var p = -1;
+      turns.forEach(function (s) { if (s.silent && s.dist < t.dist && s.dist > p) p = s.dist; });
+      return Math.min(t.dist, Math.max(at, p + 11));
+    }
     real.forEach(function (t) {
       var af = t.arrowFrom;
       if (t.dist < FIRST_M && t.dist !== spokenNear) {
@@ -176,15 +182,15 @@
       }
       if (t.dist < FIRST_M) {
         if (t.dist <= NEAR_M) {
-          ins.push({ at: 0, kind: 'voice', text: '곧 ' + t.dir, turn: t.dist, dir: t.dir, arrowFrom: af });
+          ins.push({ at: afterStraight(t, 0), kind: 'voice', text: '곧 ' + t.dir, turn: t.dist, dir: t.dir, arrowFrom: af });
         } else {
           ins.push({ at: 0, kind: 'voice', text: round10(t.dist) + 'm 앞 ' + t.dir, turn: t.dist, dir: t.dir, arrowFrom: af });
-          ins.push({ at: t.dist - NEAR_M, kind: 'voice', text: '곧 ' + t.dir, turn: t.dist, dir: t.dir, arrowFrom: af });
+          ins.push({ at: afterStraight(t, t.dist - NEAR_M), kind: 'voice', text: '곧 ' + t.dir, turn: t.dist, dir: t.dir, arrowFrom: af });
         }
         return;
       }
       ins.push({ at: t.dist - FIRST_M, kind: 'voice', text: round10(FIRST_M) + 'm 앞 ' + t.dir, turn: t.dist, dir: t.dir, arrowFrom: af });
-      ins.push({ at: t.dist - NEAR_M, kind: 'voice', text: '곧 ' + t.dir, turn: t.dist, dir: t.dir, arrowFrom: af });
+      ins.push({ at: afterStraight(t, t.dist - NEAR_M), kind: 'voice', text: '곧 ' + t.dir, turn: t.dist, dir: t.dir, arrowFrom: af });
       ins.push({ at: af, kind: 'arrow', text: '', turn: t.dist, dir: t.dir, arrowFrom: af });
     });
     ins.push({ at: total, kind: 'voice', text: '목적지에 도착했어요', turn: total, dir: '도착', arrowFrom: total });
