@@ -804,7 +804,8 @@
     var remainText = fmtTurn(remain);
     var svg = $('cam-arrow');
     // 글자와 같은 방향의 화살표만 보여 줌 (교차로 전에는 직진 화살표)
-    drawArrow(svg, next && along >= next.arrowFrom ? next.dir : '직진');
+    lastCamDir = next && along >= next.arrowFrom ? next.dir : '직진';
+    drawArrow(svg, lastCamDir);
     svg.style.transform = 'none';
     var text;
     if (!next) text = '목적지까지 직진';
@@ -813,7 +814,103 @@
     $('cam-dir').textContent = text;
   }
 
+  // ---------- 녹화 (카메라 화면 + 화살표·글자) ----------
+  var REC = { recorder: null, chunks: [], canvas: null, raf: null, url: null };
+  var lastCamDir = '직진';
+
+  function pickMime() {
+    var list = ['video/mp4', 'video/webm;codecs=vp9', 'video/webm'];
+    for (var i = 0; i < list.length; i++) {
+      if (window.MediaRecorder && MediaRecorder.isTypeSupported(list[i])) return list[i];
+    }
+    return '';
+  }
+
+  // 카메라 화면을 캔버스에 그리고, 화살표와 글자를 그 위에 얹음
+  function drawRecFrame() {
+    var v = $('video'), cv = REC.canvas, ctx = cv.getContext('2d');
+    var W = cv.width, H = cv.height;
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, W, H);
+    if (v.videoWidth) {
+      var s = Math.max(W / v.videoWidth, H / v.videoHeight);
+      var dw = v.videoWidth * s, dh = v.videoHeight * s;
+      ctx.drawImage(v, (W - dw) / 2, (H - dh) / 2, dw, dh);
+    }
+    if (prefs.showArrow) {
+      var d = ARROWS[lastCamDir] || ARROWS['직진'];
+      ctx.save();
+      ctx.translate(W / 2 - 110, H - 360);
+      ctx.scale(220 / 120, 220 / 120);
+      ctx.strokeStyle = '#256ef4';
+      ctx.lineWidth = 14; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      ctx.stroke(new Path2D(d));
+      ctx.restore();
+    }
+    if (prefs.showText) {
+      ctx.fillStyle = 'rgba(0,0,0,0.65)';
+      ctx.fillRect(0, H - 120, W, 120);
+      ctx.fillStyle = '#fff';
+      ctx.font = 'bold 46px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText($('cam-dir').textContent, W / 2, H - 45);
+    }
+    REC.raf = requestAnimationFrame(drawRecFrame);
+  }
+
+  function startRec() {
+    if (!stream) { setStatus('먼저 카메라를 켜 주세요.'); return; }
+    if (!window.MediaRecorder || !HTMLCanvasElement.prototype.captureStream) {
+      setStatus('이 브라우저에서는 화면 녹화를 쓸 수 없어요. 아이폰 사파리 최신 버전으로 여세요.');
+      return;
+    }
+    if (!REC.canvas) REC.canvas = document.createElement('canvas');
+    REC.canvas.width = 720; REC.canvas.height = 960;
+    REC.chunks = [];
+    var mime = pickMime();
+    try {
+      REC.recorder = new MediaRecorder(REC.canvas.captureStream(30), mime ? { mimeType: mime } : undefined);
+    } catch (e) {
+      setStatus('녹화를 시작하지 못했습니다. (' + (e && e.name ? e.name : '알 수 없음') + ')');
+      return;
+    }
+    REC.recorder.ondataavailable = function (e) { if (e.data && e.data.size) REC.chunks.push(e.data); };
+    REC.recorder.onstop = finishRec;
+    REC.recorder.start(1000);
+    drawRecFrame();
+    $('rec-toggle').textContent = '녹화 끝내기';
+    $('rec-result').hidden = true;
+    setStatus('녹화 중입니다. 길안내는 계속 나옵니다.');
+  }
+
+  function stopRec() {
+    if (REC.recorder && REC.recorder.state !== 'inactive') REC.recorder.stop();
+  }
+
+  function finishRec() {
+    cancelAnimationFrame(REC.raf);
+    REC.raf = null;
+    var type = (REC.recorder && REC.recorder.mimeType) || 'video/webm';
+    var blob = new Blob(REC.chunks, { type: type });
+    if (REC.url) URL.revokeObjectURL(REC.url);
+    REC.url = URL.createObjectURL(blob);
+    var ext = type.indexOf('mp4') >= 0 ? 'mp4' : 'webm';
+    var stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+    var a = $('rec-link');
+    a.href = REC.url;
+    a.download = 'bike-nav-' + stamp + '.' + ext;
+    a.textContent = '영상 저장 (' + ext + ', ' + (Math.round(blob.size / 1048576 * 10) / 10) + 'MB)';
+    $('rec-result').hidden = false;
+    $('rec-toggle').textContent = '녹화 시작';
+    setStatus('녹화를 마쳤습니다. 영상 저장을 누르면 기기에 내려받습니다.');
+  }
+
+  $('rec-toggle').addEventListener('click', function () {
+    if (REC.recorder && REC.recorder.state !== 'inactive') stopRec(); else startRec();
+  });
+
   function stopCamera() {
+    stopRec();
     if (stream) stream.getTracks().forEach(function (t) { t.stop(); });
     stream = null; camOn = false;
     $('video').srcObject = null;
